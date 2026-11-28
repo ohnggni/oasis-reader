@@ -153,6 +153,16 @@
     slideRaf = requestAnimationFrame(step);
   }
 
+  /* 112: a selection dragged past the page's edge makes the web view scroll #book to show where it
+     went, and leaves it between two pages: put the page back (the selection is not touched).
+     Not while a turn is moving the page. */
+  function holdPage() {
+    if (!paged || slideRaf !== 0 || pendingTurn !== null) return;
+    var x = page * W();
+    if (Math.abs(book.scrollLeft - x) > 1) book.scrollLeft = x;
+  }
+  book.addEventListener('scroll', holdPage);
+
   /* opened from the highlights list: keep that highlight in view until the reader interacts */
   var focusId = CFG.focus || null, flashed = false;
   function focusMark() {
@@ -408,6 +418,8 @@
   }
 
   function showBar() {
+    holdPage();     /* 112: once more before the palette is placed… */
+    keepOnPage();   /* …and the selection ends on this page (the rects are of the page on screen) */
     var s = currentSelection();
     var note = s ? null : noteSelection();
     if (!s && !note) { bar.style.display = 'none'; if (hlStart) refreshStrip(); return; }
@@ -560,6 +572,36 @@
     }
     if (paged && page !== lastStripPage && !stripTimer) { lastStripPage = page; refreshStrip(); }
     requestAnimationFrame(tickStart);
+  }
+
+  /* 112: …nor may the selection run on into the next page, where it can not be seen: its end comes
+     back to the last letter here. Only a selection that starts on this page and was made forward.
+     Called once the selection has rested (showBar): changed under a moving finger, the web view
+     stops following the drag. */
+  function pageEnd() {
+    var x = W() - padR - (cols === 2 ? 4 : 0) - 1, found = null;
+    bar.style.visibility = strip.style.visibility = 'hidden';   /* they lie over the last lines */
+    for (var y = window.innerHeight - padBottom - 1; y > padTop && !found; y -= 8) {
+      var r = document.caretRangeFromPoint(x, y);
+      if (r && r.startContainer.nodeType === 3 && content.contains(r.startContainer)) found = r;
+    }
+    bar.style.visibility = strip.style.visibility = '';
+    return found;
+  }
+  function keepOnPage() {
+    if (!paged || slideRaf !== 0 || pendingTurn !== null) return;
+    var s = currentSelection();
+    if (!s) return;
+    var sel = window.getSelection(), r = s.range;
+    if (sel.anchorNode !== r.startContainer || sel.anchorOffset !== r.startOffset) return;
+    var rs = r.getClientRects(), w = W(), past = false;
+    if (!rs.length || rs[0].left < 0 || rs[0].left >= w - 0.5) return;
+    for (var i = 1; i < rs.length && !past; i++) past = rs[i].width > 0.5 && rs[i].left >= w - 0.5;
+    if (!past) return;
+    var end = pageEnd();
+    if (!end || r.comparePoint(end.startContainer, end.startOffset) < 0) return;
+    if (sel.focusNode === end.startContainer && sel.focusOffset === end.startOffset) return;
+    sel.extend(end.startContainer, end.startOffset);
   }
 
   var selTimer = null;
