@@ -11,6 +11,8 @@ import com.oasisreader.app.data.db.BookEntity
 import com.oasisreader.app.epub.EpubPackage
 import com.oasisreader.app.epub.EpubParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -23,6 +25,7 @@ import java.util.zip.ZipFile
  *   book.json   parsed EPUB package (spine, toc, char counts)   — EPUB
  *   comic.json  image list with sizes                           — CBZ/ZIP
  *   cover.jpg   thumbnail for the library
+ *   meta.json   the metadata file that came beside the book (109); its cover stays on a rebuild
  */
 class BookStore(private val context: Context) {
 
@@ -103,8 +106,8 @@ class BookStore(private val context: Context) {
         return detectFormat(into)
     }
 
-    /** Parse an extracted archive into [into] (book.json / comic.json + cover). */
-    private fun describe(format: String, into: File, content: File, titleHint: String?, fallbackTitle: String? = null): Described {
+    /** Parse an extracted archive into [into] (book.json / comic.json + cover, unless not [makeCover]). */
+    private fun describe(format: String, into: File, content: File, titleHint: String?, fallbackTitle: String? = null, makeCover: Boolean = true): Described {
         if (format == FORMAT_PDF) {
             val pdf = File(content.parentFile, com.oasisreader.app.data.PdfPages.FILE)
             val pkg = com.oasisreader.app.data.ComicPackage(
@@ -112,7 +115,7 @@ class BookStore(private val context: Context) {
                 pages = com.oasisreader.app.data.PdfPages.pages(pdf),
             )
             File(into, "comic.json").writeText(Http.json.encodeToString(ComicPackage.serializer(), pkg))
-            val cover = runCatching {
+            val cover = makeCover && runCatching {
                 val p0 = pkg.pages.first()
                 val bmp = com.oasisreader.app.data.PdfPages.render(pdf, 0, (THUMB_H * p0.w.toFloat() / p0.h).toInt().coerceIn(100, 1200))
                 File(into, "cover.jpg").outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
@@ -122,7 +125,7 @@ class BookStore(private val context: Context) {
         return if (format != FORMAT_COMIC) {
             val pkg = EpubParser.parse(content)
             File(into, "book.json").writeText(Http.json.encodeToString(EpubPackage.serializer(), pkg))
-            val cover = pkg.coverPath?.let { makeThumb(File(content, it), File(into, "cover.jpg")) } == true
+            val cover = makeCover && pkg.coverPath?.let { makeThumb(File(content, it), File(into, "cover.jpg")) } == true
             // "unknown title" & co. in the OPF: the catalog's name or the file name is better
             val title = pkg.title.takeUnless { com.oasisreader.app.data.OpdsClient.isPoorTitle(it) }
                 ?: titleHint?.takeUnless { com.oasisreader.app.data.OpdsClient.isPoorTitle(it) }
@@ -131,7 +134,7 @@ class BookStore(private val context: Context) {
         } else {
             val pkg = ComicParser.parse(content, titleHint, fallbackTitle)
             File(into, "comic.json").writeText(Http.json.encodeToString(ComicPackage.serializer(), pkg))
-            val cover = makeComicThumb(File(content, pkg.pages.first().path), File(into, "cover.jpg"))
+            val cover = makeCover && makeComicThumb(File(content, pkg.pages.first().path), File(into, "cover.jpg"))
             Described(pkg.title, pkg.author, null, null, cover)
         }
     }
@@ -228,6 +231,10 @@ class BookStore(private val context: Context) {
 
     /** Re-extract content/ from the kept original (after a restore) — or from a freshly downloaded file. */
     suspend fun rebuild(id: String, downloaded: File? = null) = withContext(Dispatchers.IO) {
+        metaLock.withLock { rebuildLocked(id, downloaded) }
+    }
+
+    private suspend fun rebuildLocked(id: String, downloaded: File?) {
         val d = dir(id).apply { mkdirs() }
         val book = db.books().get(id)
         val source = downloaded
@@ -237,16 +244,94 @@ class BookStore(private val context: Context) {
         val format = extract(source, tmp, book?.title)
         if (downloaded != null) downloaded.copyTo(File(d, originalName(format)), overwrite = true)
         if (format == FORMAT_PDF) com.oasisreader.app.data.PdfPages.close()
-        val described = describe(format, d, tmp, book?.title)
+        // 109: a cover that came with the metadata file stays
+        val keepCover = hasMeta(id) && coverFile(id).isFile
+        val described = describe(format, d, tmp, book?.title, makeCover = !keepCover)
         contentDir(id).deleteRecursively()
         if (!tmp.renameTo(contentDir(id))) throw IOException("책을 저장하지 못했습니다")
         synchronized(packageCache) { packageCache.remove(id) }
         synchronized(comicCache) { comicCache.remove(id) }
         book?.let {
             val doc = it.kosyncDoc ?: runCatching { KoSync.partialMd5(source) }.getOrNull()
-            db.books().insert(it.copy(hasCover = described.hasCover, fileBytes = source.length(), format = format, kosyncDoc = doc))
+            db.books().insert(it.copy(hasCover = keepCover || described.hasCover, fileBytes = source.length(), format = format, kosyncDoc = doc))
         }
     }
+
+    // ── 109: the metadata file beside a book ──────────────────────
+
+    /** Rebuilding and applying metadata both write the row and the cover: one at a time. */
+    private val metaLock = Mutex()
+
+    fun hasMeta(id: String) = File(dir(id), META).isFile
+
+    /** The sidecar still to be received for a book (a server's, when it could not be had yet). */
+    fun pendingMeta(id: String): PendingMeta? =
+        runCatching { Http.json.decodeFromString(PendingMeta.serializer(), File(dir(id), META_PENDING).readText()) }.getOrNull()
+
+    suspend fun setPendingMeta(id: String, pending: PendingMeta?) = withContext(Dispatchers.IO) {
+        val f = File(dir(id), META_PENDING)
+        if (pending == null) f.delete()
+        else if (db.books().get(id) != null) {
+            dir(id).mkdirs()
+            f.writeTextAtomic(Http.json.encodeToString(PendingMeta.serializer(), pending))
+        }
+    }
+
+    /**
+     * What a metadata file beside the book says goes over what the book itself says: title and
+     * author (blank keeps what there is), identifier, and the cover — the picture beside it
+     * ([cover]), else cover_url when the network may be used ([net]), else the one it has. With
+     * [withSeries] the book also joins the 컬렉션 named after its series. The file is kept as
+     * meta.json (an empty one when only a picture came): after that it is not applied again.
+     */
+    suspend fun applyMeta(id: String, json: String?, cover: File?, withSeries: Boolean, net: Boolean) = withContext(Dispatchers.IO) {
+        val meta = json?.let { BookMeta.parse(it) }
+        val fetched = if (net && !hasMeta(id) && (cover == null || !isPicture(cover))) meta?.coverUrl?.let { fetchCover(it) } else null
+        try {
+            metaLock.withLock {
+                val book = db.books().get(id) ?: return@withLock
+                val kept = File(dir(id), META)
+                if (kept.isFile) {
+                    if (withSeries) joinSeries(id, BookMeta.parse(kept.readText()))
+                    return@withLock
+                }
+                if (meta == null && cover == null) return@withLock
+                dir(id).mkdirs()
+                val covered = listOfNotNull(cover, fetched).any { makeThumb(it, coverFile(id)) }
+                if (meta == null && !covered) return@withLock
+                kept.writeTextAtomic(if (meta != null && json != null) json else "{}")
+                val now = book.copy(
+                    title = meta?.title ?: book.title, author = meta?.author ?: book.author,
+                    identifier = meta?.identifier ?: book.identifier, hasCover = covered || book.hasCover,
+                )
+                db.books().setMeta(id, now.title, now.author, now.identifier, now.hasCover)
+                if (now.identifier != book.identifier) reattachHighlights(now)
+                if (withSeries) joinSeries(id, meta)
+            }
+        } finally {
+            fetched?.delete()
+        }
+    }
+
+    private suspend fun joinSeries(bookId: String, meta: BookMeta?) {
+        val name = meta?.series ?: return
+        ShelfCollections.set(db, ShelfCollections.findOrCreate(db, name).id, bookId, true)
+    }
+
+    private fun isPicture(f: File): Boolean {
+        val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, b)
+        return b.outWidth > 0 && b.outHeight > 0
+    }
+
+    /** cover_url into a throwaway file; null (quietly) when it cannot be had. */
+    private fun fetchCover(url: String): File? = runCatching {
+        val client = Http.client.newBuilder().callTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build()
+        client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
+            val bytes = if (r.isSuccessful) r.body?.byteStream()?.let { Sidecars.readAtMost(it, Sidecars.MAX_IMAGE) } else null
+            bytes?.let { b -> File(context.cacheDir, "cover_${System.nanoTime()}.img").apply { writeBytes(b) } }
+        }
+    }.getOrNull()
 
     /**
      * Remove a book from the 서재. With [keepHighlights] (and highlights to keep) its highlights
@@ -445,6 +530,8 @@ class BookStore(private val context: Context) {
         const val FORMAT_PDF = "pdf"      // read with the comic viewer (pages drawn from book.pdf)
         /** an audiobook row on the 서재 (no book files; the tracks live with the audio feature) */
         const val FORMAT_AUDIOBOOK = "audiobook"
+        const val META = "meta.json"                    // 109
+        const val META_PENDING = "meta.pending.json"
         val ORIGINALS = listOf("book.epub", "book.cbz", "book.txt", "book.pdf")
 
         /** The format a file name suggests, before the file is here (등록만, TODO 78). */

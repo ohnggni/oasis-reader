@@ -114,6 +114,10 @@ interface BookDao {
     @Query("UPDATE books SET title = :title WHERE id = :id")
     suspend fun rename(id: String, title: String)
 
+    /** 109: what the metadata file beside the book says (the other columns stay as they are). */
+    @Query("UPDATE books SET title = :title, author = :author, identifier = :identifier, hasCover = :hasCover WHERE id = :id")
+    suspend fun setMeta(id: String, title: String, author: String?, identifier: String?, hasCover: Boolean)
+
     @Query("SELECT * FROM books")
     suspend fun all(): List<BookEntity>
 

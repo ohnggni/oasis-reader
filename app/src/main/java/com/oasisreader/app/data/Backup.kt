@@ -73,6 +73,8 @@ object Backup {
                 put("books/${d.name}/book.json", File(d, "book.json"))
                 put("books/${d.name}/comic.json", File(d, "comic.json"))
                 put("books/${d.name}/cover.jpg", File(d, "cover.jpg"))
+                put("books/${d.name}/${BookStore.META}", File(d, BookStore.META))   // 109: its cover stays on a re-receive
+                put("books/${d.name}/${BookStore.META_PENDING}", File(d, BookStore.META_PENDING))
                 if (d.name in ownFiles) {
                     BookStore.ORIGINALS.forEach { n -> put("books/${d.name}/$n", File(d, n)) }
                 }
