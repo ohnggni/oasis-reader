@@ -53,6 +53,7 @@ object BookQueue {
         val shelvesOf: String? = null,   // 다음 권 (103): joins the 컬렉션 this book is on
         val mobile: Boolean = false,     // 이번만 모바일 데이터로 (103): this one does not wait for Wi-Fi
         val quiet: Boolean = false,      // 다음 회차 미리 받기 waiting for Wi-Fi (103): no card, no message
+        val sidecar: Sidecar? = null,    // a file server's metadata file and picture beside the book (109), as paths
     )
 
     private const val WORK = "book-download"
@@ -275,6 +276,10 @@ object BookQueue {
             }
             job.collectionId?.let { com.oasisreader.app.data.ShelfCollections.set(db, it, book.id, true) }
             Downloads.recordOrigin(app, book.id, job.origin)
+            if (server.isRemote) {
+                Downloads.receiveSidecar(app, book.id, job.href, job.sidecar, series = job.collectionId != null)
+                book = db.books().get(book.id) ?: book
+            }
             job.shelvesOf?.let { NextVolumes.joinShelves(app, it, book.id) }
             val quiet = get(app, job.key)?.quiet ?: job.quiet
             change(app) { l -> l.filterNot { it.key == job.key } }

@@ -144,16 +144,23 @@ object NextVolumes {
                 val server = ServerSettings(app).get(o.server) ?: return null
                 val dir = o.folder ?: return null
                 val mine = RemoteAddress.parseUrl(book.sourceUrl ?: return null)?.second ?: return null
-                val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val all = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.oasisreader.app.remote.Remote.list(app, server, dir)
-                }.filter { it.isBook }.sortedWith { a, b -> ShelfSearch.naturalCompare(a.name, b.name) }
+                }
+                val list = all.filter { it.isBook }.sortedWith { a, b -> ShelfSearch.naturalCompare(a.name, b.name) }
                 val i = list.indexOfFirst { it.path == mine }
                 if (i < 0) return null
                 val f = list.getOrNull(i + step) ?: return null
                 val url = RemoteAddress.url(server.id, f.path)
                 db.books().findBySource(url, url)?.let { return NextVolume.InLibrary(it) }
+                val sidecar = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {   // 109
+                    runCatching {
+                        if (!Sidecars.any(all.map { it.name })) null
+                        else com.oasisreader.app.remote.Remote.open(app, server).use { com.oasisreader.app.remote.Remote.sidecars(it, all, listOf(f)) }[f.path]
+                    }.getOrNull()
+                }
                 NextVolume.OnServer(f.name.substringBeforeLast('.')) { c, mobile, done ->
-                    Downloads.startRemote(c, server, f.path, pinned = false, onDone = { b -> afterReceive(c, book, b); done(b) }, origin = book.origin, shelvesOf = book.id, mobile = mobile)
+                    Downloads.startRemote(c, server, f.path, pinned = false, onDone = { b -> afterReceive(c, book, b); done(b) }, origin = book.origin, shelvesOf = book.id, mobile = mobile, sidecar = sidecar)
                 }
             }
             else -> null

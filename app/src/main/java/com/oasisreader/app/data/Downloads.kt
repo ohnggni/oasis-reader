@@ -162,16 +162,16 @@ object Downloads {
     fun startRemote(
         context: Context, server: Server, path: String,
         pinned: Boolean = true, onDone: ((com.oasisreader.app.data.db.BookEntity) -> Unit)? = null, collectionId: String? = null,
-        origin: String? = null, shelvesOf: String? = null, mobile: Boolean = false,
+        origin: String? = null, shelvesOf: String? = null, mobile: Boolean = false, sidecar: Sidecar? = null,
     ) {
         val url = RemoteAddress.url(server.id, path)
         val title = RemoteAddress.nameOf(path).substringBeforeLast('.')
         if (pinned && onDone == null) {
-            BookQueue.enqueue(context, BookQueue.Job(url, server.id, url, title, collectionId = collectionId, origin = origin, mobile = mobile))
+            BookQueue.enqueue(context, BookQueue.Job(url, server.id, url, title, collectionId = collectionId, origin = origin, mobile = mobile, sidecar = sidecar))
             return
         }
         if (!mobile && DownloadPrefs.mustWait(context)) {   // 103
-            BookQueue.enqueue(context, BookQueue.Job(url, server.id, url, title, collectionId = collectionId, origin = origin, temp = !pinned, shelvesOf = shelvesOf))
+            BookQueue.enqueue(context, BookQueue.Job(url, server.id, url, title, collectionId = collectionId, origin = origin, temp = !pinned, shelvesOf = shelvesOf, sidecar = sidecar))
             return
         }
         if (_progress.value.containsKey(url)) return
@@ -190,7 +190,9 @@ object Downloads {
                 }
                 collectionId?.let { com.oasisreader.app.data.ShelfCollections.set(com.oasisreader.app.data.db.AppDatabase.get(app), it, book.id, true) }
                 recordOrigin(app, book.id, origin)
-                afterImport(app, book, pinned, onDone)
+                receiveSidecar(app, book.id, url, sidecar, series = collectionId != null)
+                val named = com.oasisreader.app.data.db.AppDatabase.get(app).books().get(book.id) ?: book
+                afterImport(app, named, pinned, onDone)
             } catch (e: Exception) {
                 _messages.tryEmit("받기 실패: ${e.message ?: e.javaClass.simpleName}")
             } finally {
@@ -219,6 +221,63 @@ object Downloads {
         }
     }
 
+    /**
+     * 109: receives the metadata file and picture beside a file server's book and applies them.
+     * [sidecar] (just found in its folder) is noted first, so that what cannot be had now is tried
+     * again when the book is next received; without it, whatever was noted before. Quiet.
+     */
+    suspend fun receiveSidecar(app: Context, bookId: String, url: String, sidecar: Sidecar? = null, series: Boolean = false) {
+        val server = RemoteAddress.parseUrl(url)?.first ?: return
+        if (sidecar != null) runCatching { BookStore.get(app).setPendingMeta(bookId, PendingMeta(sidecar, series)) }
+        receiveSidecars(app, server, listOf(bookId))
+    }
+
+    /** The noted sidecars of many books (등록만), after the screen has gone on. */
+    fun receiveSidecarsLater(context: Context, serverId: String, bookIds: List<String>) {
+        val app = context.applicationContext
+        scope.launch { receiveSidecars(app, serverId, bookIds) }
+    }
+
+    /** One connection for all; given up after a few failures in a row (the rest stay noted). */
+    private suspend fun receiveSidecars(app: Context, serverId: String, bookIds: List<String>) {
+        val store = BookStore.get(app)
+        val server = ServerSettings(app).get(serverId) ?: return
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            var fs: com.oasisreader.app.remote.RemoteFs? = null
+            var failed = 0
+            try {
+                for (id in bookIds) {
+                    if (failed >= 3) break
+                    val pending = store.pendingMeta(id) ?: continue
+                    val image = File(app.cacheDir, "meta_${System.nanoTime()}.img")
+                    try {
+                        var json: String? = null
+                        var picture: File? = null
+                        if (!store.hasMeta(id)) {
+                            val open = fs ?: com.oasisreader.app.remote.Remote.open(app, server).also { fs = it }
+                            fun read(path: String, max: Int) = open.openRead(path, 0).use { Sidecars.readAtMost(it.input, max) }
+                            json = pending.sidecar.json?.let { read(it, Sidecars.MAX_JSON) }?.toString(Charsets.UTF_8)
+                            pending.sidecar.image?.let { read(it, Sidecars.MAX_IMAGE) }?.let { image.writeBytes(it); picture = image }
+                        }
+                        store.applyMeta(id, json, picture, pending.series, net = true)
+                        store.setPendingMeta(id, null)
+                        failed = 0
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failed++
+                        runCatching { fs?.close() }
+                        fs = null
+                    } finally {
+                        image.delete()
+                    }
+                }
+            } finally {
+                runCatching { fs?.close() }
+            }
+        }
+    }
+
     private val missingLocks = HashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     /**
@@ -240,6 +299,7 @@ object Downloads {
                     if (now - checkedAt >= 1000) { checkedAt = now; if (!keepGoing()) throw WifiLost() }
                 }
                 store.rebuild(bookId, tmp)
+                receiveSidecar(app, bookId, url)   // 109: one that could not be had before
             } finally {
                 tmp.delete()
             }

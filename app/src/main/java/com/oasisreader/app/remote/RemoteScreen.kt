@@ -45,7 +45,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.oasisreader.app.data.BookOrigin
+import com.oasisreader.app.data.DownloadPrefs
 import com.oasisreader.app.data.Downloads
+import com.oasisreader.app.data.PendingMeta
+import com.oasisreader.app.data.Sidecar
+import com.oasisreader.app.data.Sidecars
 import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.data.db.AppDatabase
 import com.oasisreader.app.ui.DownloadControl
@@ -111,6 +115,7 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
     var root by remember { mutableStateOf<String?>(null) }
     var dir by remember { mutableStateOf<String?>(null) }
     var items by remember { mutableStateOf<List<RemoteFile>?>(null) }
+    var listed by remember { mutableStateOf<List<RemoteFile>>(emptyList()) }   // 109: the folder as it is, sidecars too
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     // 뒤로가기 (TODO 69): always the folder above, FTP/SFTP even above the address folder (up to "/").
@@ -142,9 +147,10 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
     }
     LaunchedEffect(dir, reload) {
         val d = dir ?: return@LaunchedEffect
-        items = null; error = null
+        items = null; listed = emptyList(); error = null
         try {
             val all = conn.use { it.list(d) }
+            listed = all
             audioHere = all.count { !it.isDir && Remote.isAudioName(it.name) }
             items = all
                 .filter { it.isDir || it.isBook }
@@ -183,8 +189,15 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
     }
     BackHandler(onBack = ::back)
 
-    fun receive(f: RemoteFile) {
-        WifiAsk.run(app) { mobile -> Downloads.startRemote(app, server, f.path, origin = BookOrigin.remote(serverId, Remote.parent(f.path)), mobile = mobile) }
+    /** 109: [then] with the sidecar of a book of the folder on screen — at once when there can be none. */
+    fun beside(f: RemoteFile, then: (Sidecar?) -> Unit) {
+        val folder = listed
+        if (!Sidecars.any(folder.map { it.name })) { then(null); return }
+        scope.launch { then(runCatching { conn.use { Remote.sidecars(it, folder, listOf(f))[f.path] } }.getOrNull()) }
+    }
+
+    fun receive(f: RemoteFile) = beside(f) { sidecar ->
+        WifiAsk.run(app) { mobile -> Downloads.startRemote(app, server, f.path, origin = BookOrigin.remote(serverId, Remote.parent(f.path)), mobile = mobile, sidecar = sidecar) }
     }
     fun openNow(f: RemoteFile) {
         val url = Remote.url(serverId, f.path)
@@ -192,9 +205,11 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
             scope.launch { db.books().findBySource(url, url)?.let { onOpenBook(it.id) } }
             return
         }
-        WifiAsk.run(app) { mobile ->
-            Downloads.startRemote(app, server, f.path, pinned = false, onDone = { b -> onOpenBook(b.id) },
-                origin = BookOrigin.remote(serverId, Remote.parent(f.path)), mobile = mobile)
+        beside(f) { sidecar ->
+            WifiAsk.run(app) { mobile ->
+                Downloads.startRemote(app, server, f.path, pinned = false, onDone = { b -> onOpenBook(b.id) },
+                    origin = BookOrigin.remote(serverId, Remote.parent(f.path)), mobile = mobile, sidecar = sidecar)
+            }
         }
     }
 
@@ -205,15 +220,29 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
      */
     fun keep(picked: List<RemoteFile>, deep: Boolean, byFolder: Boolean, registerOnly: Boolean = false) {
         gathering = true
+        val here = listed
         scope.launch {
             try {
                 val books = ArrayList<RemoteFile>()
-                picked.filter { !it.isDir }.forEach { books += it }
-                picked.filter { it.isDir }.forEach { d -> books += conn.use { Remote.walk(it, d.path, deep) } }
+                val listingOf = HashMap<String, List<RemoteFile>>()   // path → the whole listing it was seen in (109)
+                picked.filter { !it.isDir }.forEach { books += it; listingOf[it.path] = here }
+                picked.filter { it.isDir }.forEach { d ->
+                    books += conn.use { fs -> Remote.walk(fs, d.path, deep, onFolder = { all -> all.forEach { listingOf[it.path] = all } }) }
+                }
                 val cols = HashMap<String, String>()
                 var n = 0
                 var have = 0
                 val unique = books.distinctBy { it.path }
+                // 109: the metadata file and picture beside each book; trouble here does not stop the adding
+                val sidecars = runCatching {
+                    conn.use { fs ->
+                        unique.groupBy { Remote.parent(it.path) }.values.flatMap { inIt ->
+                            val all = listingOf[inIt.first().path].orEmpty()
+                            if (Sidecars.any(all.map { it.name })) Remote.sidecars(fs, all, inIt).toList() else emptyList()
+                        }.toMap()
+                    }
+                }.getOrDefault(emptyMap())
+                val registered = ArrayList<String>()   // 등록만 entries whose sidecar is received now
                 // 등록만: the first book of each folder (natural order) is the one received for the cover
                 val coverOf = if (!registerOnly) emptySet() else unique.groupBy { Remote.parent(it.path) }.values
                     .mapNotNull { fs -> fs.minWithOrNull { a, b -> ShelfSearch.naturalCompare(a.name, b.name) }?.path }.toSet()
@@ -230,23 +259,29 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
                     if (already != null && !registerOnly && !store.hasFiles(already.id)) {
                         // registered earlier (등록만) or dropped: 전부 받기 now receives it (import puts the file back)
                         n++
-                        fetch += { mobile -> Downloads.startRemote(app, server, f.path, collectionId = col, origin = already.origin ?: BookOrigin.remote(serverId, folder), mobile = mobile) }
+                        fetch += { mobile -> Downloads.startRemote(app, server, f.path, collectionId = col, origin = already.origin ?: BookOrigin.remote(serverId, folder), mobile = mobile, sidecar = sidecars[f.path]) }
                     } else if (already != null) {
                         have++
                         if (!registerOnly && !already.pinned) db.books().setPinned(already.id, true)
                         col?.let { ShelfCollections.set(db, it, already.id, true) }
+                        if (byFolder) store.applyMeta(already.id, null, null, withSeries = true, net = false)   // its series 컬렉션 too
                     } else {
                         n++
                         val origin = BookOrigin.remote(serverId, folder)
                         when {
-                            !registerOnly -> fetch += { mobile -> Downloads.startRemote(app, server, f.path, collectionId = col, origin = origin, mobile = mobile) }
-                            f.path in coverOf -> fetch += { mobile -> Downloads.startRemote(app, server, f.path, pinned = false, collectionId = col, origin = origin, mobile = mobile) }
+                            !registerOnly -> fetch += { mobile -> Downloads.startRemote(app, server, f.path, collectionId = col, origin = origin, mobile = mobile, sidecar = sidecars[f.path]) }
+                            f.path in coverOf -> fetch += { mobile -> Downloads.startRemote(app, server, f.path, pinned = false, collectionId = col, origin = origin, mobile = mobile, sidecar = sidecars[f.path]) }
                             else -> {
                                 val b = store.registerRemote(url, Remote.nameOf(f.path).substringBeforeLast('.'), origin)
                                 col?.let { ShelfCollections.set(db, it, b.id, true) }
+                                sidecars[f.path]?.let { store.setPendingMeta(b.id, PendingMeta(it, byFolder)); registered += b.id }
                             }
                         }
                     }
+                }
+                // 109: the small files now, under the books' Wi-Fi rule; what must wait comes when a book is opened
+                if (registered.isNotEmpty()) fetch += { mobile ->
+                    if (mobile || !DownloadPrefs.mustWait(app)) Downloads.receiveSidecarsLater(app, serverId, registered)
                 }
                 val result = { Notice.show(
                     context,

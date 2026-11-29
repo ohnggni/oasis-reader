@@ -4,6 +4,9 @@ import android.content.Context
 import com.oasisreader.app.data.Server
 import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.data.RemoteAddress
+import com.oasisreader.app.data.BookMeta
+import com.oasisreader.app.data.Sidecar
+import com.oasisreader.app.data.Sidecars
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -123,17 +126,39 @@ object Remote {
     fun list(context: Context, server: Server, path: String): List<RemoteFile> =
         open(context, server).use { it.list(path) }
 
-    /** Every book under [dir] (sub folders too when [deep]), up to [max]. */
-    fun walk(fs: RemoteFs, dir: String, deep: Boolean, max: Int = 2000, stop: () -> Boolean = { false }): List<RemoteFile> {
+    /** Every book under [dir] (sub folders too when [deep]), up to [max]. [onFolder] gets each folder's whole listing. */
+    fun walk(
+        fs: RemoteFs, dir: String, deep: Boolean, max: Int = 2000, stop: () -> Boolean = { false },
+        onFolder: (List<RemoteFile>) -> Unit = {},
+    ): List<RemoteFile> {
         val out = ArrayList<RemoteFile>()
         fun go(d: String, depth: Int) {
             if (out.size >= max || stop()) return
             val items = fs.list(d)
+            onFolder(items)
             items.filter { it.isBook }.forEach { if (out.size < max) out += it }
             if (deep && depth < 12) items.filter { it.isDir }.forEach { go(it.path, depth + 1) }
         }
         go(dir, 0)
         return out
+    }
+
+    /**
+     * 109: the metadata file and picture beside each of [books], all in the folder [listing]
+     * lists — book path → paths. Json files are opened only to look for "file_name".
+     */
+    fun sidecars(fs: RemoteFs, listing: List<RemoteFile>, books: List<RemoteFile>): Map<String, Sidecar> {
+        val files = listing.filter { !it.isDir && !it.name.startsWith(".") }.associateBy { it.name }
+        val found = Sidecars.match(books.map { it.name }, files.keys.toList()) { name ->
+            val f = files.getValue(name)
+            if (f.size > Sidecars.MAX_JSON) null else runCatching {
+                fs.openRead(f.path, 0).use { r -> Sidecars.readAtMost(r.input, Sidecars.MAX_JSON) }
+                    ?.let { BookMeta.parse(it.toString(Charsets.UTF_8))?.fileName }
+            }.getOrNull()
+        }
+        return books.mapNotNull { b ->
+            found[b.name]?.let { s -> b.path to Sidecar(s.json?.let { files[it]?.path }, s.image?.let { files[it]?.path }) }
+        }.toMap()
     }
 
     /** Throws when the book is too big or the phone has no room for it (and a copy of it). */
