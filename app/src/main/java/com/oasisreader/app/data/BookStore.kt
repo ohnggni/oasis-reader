@@ -264,6 +264,10 @@ class BookStore(private val context: Context) {
 
     fun hasMeta(id: String) = File(dir(id), META).isFile
 
+    /** 113: what the metadata file kept beside a book says about it (the 책 정보 screen). */
+    fun savedAbout(id: String): BookAbout? =
+        runCatching { File(dir(id), META).takeIf { it.isFile }?.let { BookMeta.about(it.readText()) } }.getOrNull()
+
     /** The sidecar still to be received for a book (a server's, when it could not be had yet). */
     fun pendingMeta(id: String): PendingMeta? =
         runCatching { Http.json.decodeFromString(PendingMeta.serializer(), File(dir(id), META_PENDING).readText()) }.getOrNull()

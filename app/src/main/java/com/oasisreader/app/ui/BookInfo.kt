@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.oasisreader.app.data.BookAbout
 import com.oasisreader.app.data.BookStore
 import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.data.db.BookEntity
@@ -39,6 +40,8 @@ import java.util.Locale
 /**
  * Everything known about a book in the library: what the app stored, the EPUB's own metadata,
  * and — for books from bookoasis with an oasis-meta server — series, file date and synopsis.
+ * Publisher, ISBN, keywords and the like (113) come from the meta API when it has this book,
+ * else from the metadata file that came beside it.
  */
 @Composable
 fun BookInfoDialog(b: BookEntity, store: BookStore, onDismiss: () -> Unit) {
@@ -55,6 +58,7 @@ fun BookInfoDialog(b: BookEntity, store: BookStore, onDismiss: () -> Unit) {
         val server = ServerSettings(context).forUrl(url)?.takeIf { it.metaUrl.isNotBlank() } ?: return@produceState
         value = runCatching { MetaApi(server, db).book(id) }.getOrNull()
     }
+    val saved by produceState<BookAbout?>(null, b.id) { value = withContext(Dispatchers.IO) { store.savedAbout(b.id) } }
     val fmt = remember { SimpleDateFormat("yyyy.M.d HH:mm", Locale.KOREA) }
     fun date(t: Long?) = t?.let { fmt.format(Date(it)) }
     var showSuspect by remember(b.id) { mutableStateOf(false) }
@@ -117,12 +121,26 @@ fun BookInfoDialog(b: BookEntity, store: BookStore, onDismiss: () -> Unit) {
                         else -> o.folder?.ifBlank { null } ?: "폰 폴더"
                     })
                 }
-                epubMeta.filterKeys { it != "소개" }.forEach { (k, v) -> Line(k, v) }
+                val about = meta?.about ?: saved ?: BookAbout()
+                Line("출판사", about.publisher)
+                Line("출간일", about.publishedDate)
+                Line("종이책 쪽수", about.paperPages?.let { "${it}쪽" })
+                Line("ISBN", about.isbn)
+                Line("분류", about.categories.joinToString(" · "))
+                Line("키워드", about.tags.joinToString(" · "))
+                // the book's own lines, less those just said
+                val said = listOfNotNull(
+                    "소개", "출판사".takeIf { about.publisher != null }, "발행일".takeIf { about.publishedDate != null },
+                    "분류".takeIf { about.categories.isNotEmpty() },
+                )
+                epubMeta.filterKeys { it !in said }.forEach { (k, v) -> Line(k, v) }
 
                 // synopsis: the server's checked one first, the book's own description otherwise
-                val summary = meta?.summary?.trim()?.ifBlank { null }
+                // (113: without the 책 소개 shown under it)
+                val server = meta?.summary?.trim()?.ifBlank { null }
+                val summary = BookAbout.summaryWithout(server, about.description)
                 val suspect = meta?.summaryTrust == "suspect"
-                val own = epubMeta["소개"]
+                val own = if (server != null && summary == null) null else BookAbout.summaryWithout(epubMeta["소개"], about.description)
                 if (summary != null || own != null) {
                     Spacer(Modifier.height(10.dp))
                     Text("줄거리", style = MaterialTheme.typography.titleSmall)
@@ -137,6 +155,12 @@ fun BookInfoDialog(b: BookEntity, store: BookStore, onDismiss: () -> Unit) {
                         summary != null -> Text(summary, style = MaterialTheme.typography.bodySmall)
                         else -> Text(own!!, style = MaterialTheme.typography.bodySmall)
                     }
+                }
+                about.description?.let {
+                    Spacer(Modifier.height(10.dp))
+                    Text("책 소개", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
