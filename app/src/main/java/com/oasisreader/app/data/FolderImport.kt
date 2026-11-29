@@ -38,7 +38,10 @@ object FolderImport {
 
     enum class Group { BOOK_FOLDER, PICKED_FOLDER, NONE }
 
-    data class Item(val docId: String, val name: String, val size: Long, val folder: String)
+    data class Item(
+        val docId: String, val name: String, val size: Long, val folder: String,
+        val sidecar: Sidecar? = null,      // 109: the files beside it, as document ids
+    )
 
     data class Plan(
         val tree: Uri,
@@ -61,6 +64,8 @@ object FolderImport {
         val out = ArrayList<Item>()
         fun walk(docId: String, folder: String, depth: Int) {
             if (depth > 12) return
+            val files = LinkedHashMap<String, String>()   // name → document id, everything but folders
+            val here = ArrayList<Item>()                  // the books of this folder
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
             cr.query(
                 children,
@@ -75,15 +80,52 @@ object FolderImport {
                     val name = c.getString(1) ?: continue
                     if (name.startsWith(".")) continue
                     if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) walk(id, name, depth + 1)
-                    else if (name.substringAfterLast('.', "").lowercase() in EXT) {
-                        out += Item(id, name, if (c.isNull(3)) 0L else c.getLong(3), folder)
+                    else {
+                        files[name] = id
+                        if (name.substringAfterLast('.', "").lowercase() in EXT) {
+                            here += Item(id, name, if (c.isNull(3)) 0L else c.getLong(3), folder)
+                        }
                     }
                 }
+            }
+            val names = files.keys.toList()
+            val beside = if (here.isEmpty() || !Sidecars.any(names)) emptyMap() else
+                Sidecars.match(here.map { it.name }, names) { n ->
+                    readText(context, tree, files.getValue(n))?.let { BookMeta.parse(it)?.fileName }
+                }
+            here.forEach { item ->
+                val s = beside[item.name]
+                out += if (s == null) item else item.copy(sidecar = Sidecar(s.json?.let { files[it] }, s.image?.let { files[it] }))
             }
         }
         walk(rootId, rootName, 0)
         out.sortWith { a, b -> com.oasisreader.app.data.ComicParser.naturalOrder.compare(a.folder + "/" + a.name, b.folder + "/" + b.name) }
         return rootName to out
+    }
+
+    private fun readBytes(context: Context, tree: Uri, docId: String, max: Int): ByteArray? = runCatching {
+        context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, docId))
+            ?.use { Sidecars.readAtMost(it, max) }
+    }.getOrNull()
+
+    private fun readText(context: Context, tree: Uri, docId: String) =
+        readBytes(context, tree, docId, Sidecars.MAX_JSON)?.toString(Charsets.UTF_8)
+
+    /** 109: the metadata file and picture beside an imported book. Trouble here never fails the book. */
+    private suspend fun applySidecar(app: Context, tree: Uri, sidecar: Sidecar, bookId: String, series: Boolean) {
+        val image = File(app.cacheDir, "folder_cover_${System.nanoTime()}.img")
+        try {
+            val json = sidecar.json?.let { readText(app, tree, it) }
+            val bytes = sidecar.image?.let { readBytes(app, tree, it, Sidecars.MAX_IMAGE) }
+            if (bytes != null) image.writeBytes(bytes)
+            BookStore.get(app).applyMeta(bookId, json, image.takeIf { bytes != null }, series, net = !DownloadPrefs.mustWait(app))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // the book stays as it says itself
+        } finally {
+            image.delete()
+        }
     }
 
     /** What importing [tree] would do (shown before it starts). */
@@ -151,6 +193,7 @@ object FolderImport {
                     )
                     collectionFor(item)?.let { ShelfCollections.set(db, it, book.id, true) }
                     db.books().setOrigin(book.id, com.oasisreader.app.data.BookOrigin.folder(tree.toString(), item.folder))
+                    item.sidecar?.let { applySidecar(app, tree, it, book.id, series = group != Group.NONE) }
                     ok++; lastId = book.id
                 } catch (e: Exception) {
                     failed += item.name
