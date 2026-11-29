@@ -441,12 +441,13 @@ private fun ReaderBody(
     )
 
     // page-turner remotes / keyboards: the same turn as a tap on the page edge
-    com.oasisreader.app.ui.PageTurnKeys(enabled = state is LoadState.Ready) { dir, _ ->
+    // …but not while a question can be typed: the keys belong to the text field then
+    com.oasisreader.app.ui.PageTurnKeys(enabled = state is LoadState.Ready && ai.card?.kind != ReaderAi.Kind.ASK) { dir, _ ->
         lastActive = System.currentTimeMillis()
         // with a settings panel open, the first press only closes it
         if (panel != Panel.NONE) { panel = Panel.NONE; return@PageTurnKeys }
         // the AI card the same; while an answer is being made the page stays put
-        ai.card?.let { if (!it.busy) ai.close(); return@PageTurnKeys }
+        if (ai.card != null) { ai.tapOutside(); return@PageTurnKeys }
         webView?.evaluateJavascript(if (dir > 0) "Reader.next()" else "Reader.prev()", null)
     }
 
@@ -666,6 +667,7 @@ private fun ReaderBody(
                             canAi = aiOn && p != null && (book?.format == BookStore.FORMAT_EPUB || book?.format == BookStore.FORMAT_TXT),
                             onSummary = { openAi { ai.openChapter(it, fileTitle.ifBlank { title }) } },
                             onStory = { openAi { ai.openStory(it) } },
+                            onAsk = { openAi { ai.openAsk(it) } },
                             onToc = { panel = Panel.NONE; tocOpen = true },
                             onSearch = { findOpen = true },
                             onAloud = { if (al.active) al.stop() else requestAloud() },
