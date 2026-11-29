@@ -311,6 +311,18 @@
     });
     bar.appendChild(btn);
   })();
+  /* 115: the whole page on screen (the scroll view: the screen), for 찾아보기 — a translator app
+     reads a page at a time. The selection just grows; the palette comes back with it. */
+  var allBtn = document.createElement('button');
+  allBtn.className = 'look';
+  allBtn.textContent = paged ? '쪽 전체' : '화면 전체';
+  allBtn.addEventListener('click', function (e) {
+    e.preventDefault();
+    var a = pageStart(), z = pageEnd();
+    if (!a || !z || a.compareBoundaryPoints(Range.START_TO_START, z) >= 0) return;
+    window.getSelection().setBaseAndExtent(a.startContainer, a.startOffset, z.startContainer, z.startOffset);
+  });
+  bar.appendChild(allBtn);
   var startBtn = document.createElement('button');
   startBtn.className = 'start';
   startBtn.textContent = '여기서 시작';
@@ -448,6 +460,7 @@
     cancelBtn.style.display = ending ? '' : 'none';
     lookBtn.style.display = ending ? 'none' : '';
     startBtn.style.display = (note || ending) ? 'none' : '';
+    allBtn.style.display = (note || ending) ? 'none' : '';
     copyBtn.style.display = note ? '' : 'none';
     openBtn.style.display = note && looseUrl(note.text) ? '' : 'none';
     if (ending) { fromLbl.textContent = startLabel() + '부터'; setStrip(false); }
@@ -606,6 +619,17 @@
     var x = W() - padR - (cols === 2 ? 4 : 0) - 1, found = null;
     bar.style.visibility = strip.style.visibility = 'hidden';   /* they lie over the last lines */
     for (var y = window.innerHeight - padBottom - 1; y > padTop && !found; y -= 8) {
+      var r = document.caretRangeFromPoint(x, y);
+      if (r && r.startContainer.nodeType === 3 && content.contains(r.startContainer)) found = r;
+    }
+    bar.style.visibility = strip.style.visibility = '';
+    return found;
+  }
+  /* 115: the first letter on screen (the counterpart of pageEnd, from the top left) */
+  function pageStart() {
+    var x = padL + 1, h = window.innerHeight - padBottom, found = null;
+    bar.style.visibility = strip.style.visibility = 'hidden';
+    for (var y = padTop + 1; y < h && !found; y += 8) {
       var r = document.caretRangeFromPoint(x, y);
       if (r && r.startContainer.nodeType === 3 && content.contains(r.startContainer)) found = r;
     }
