@@ -76,6 +76,8 @@ html:not(.paged) #rhead::after {
 }
 
 /* highlight palette shown over a text selection */
+/* 112: out of the way (and of the drag's point) while the selection is changing */
+html.selecting #hlbar, html.selecting #hlstrip { visibility: hidden; }
 #hlbar {
   position: fixed; z-index: 13; display: none; gap: 8px; padding: 8px 12px;
   border-radius: 22px; background: var(--fg); box-shadow: 0 4px 16px rgba(0,0,0,.25);

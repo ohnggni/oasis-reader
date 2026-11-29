@@ -420,6 +420,7 @@
   }
 
   function showBar() {
+    document.documentElement.classList.remove('selecting');
     holdPage();   /* 112: once more before the palette is placed */
     var s = currentSelection();
     var note = s ? null : noteSelection();
@@ -609,8 +610,14 @@
     sel.extend(end.startContainer, end.startOffset);
   }
 
+  /* 112: they lie over the text. A drag whose point lands on one takes it for the chapter's start
+     or end, and the selection flashes there: so while a selection is changing they are out of the
+     way (html.selecting), and showBar brings them back once it rests. The page gets no touch events
+     from a handle, so "resting" is all it can know. */
   var selTimer = null;
   document.addEventListener('selectionchange', function () {
+    var s = window.getSelection();
+    document.documentElement.classList.toggle('selecting', !!s && !s.isCollapsed);
     clearTimeout(selTimer);
     selTimer = setTimeout(showBar, 250);
   });
