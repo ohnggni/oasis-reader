@@ -132,6 +132,11 @@ fun SettingsScreen(onBack: () -> Unit, onServer: () -> Unit, onDoc: (String) -> 
                 androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ra.shutdown() } }
                 com.oasisreader.app.reader.VoiceDialog(ra) { voiceEdit = false }
             }
+            var aiOpen by remember { mutableStateOf(false) }
+            var aiRev by remember { mutableStateOf(0) }
+            val aiName = remember(aiRev) { com.oasisreader.app.ai.AiPrefs.active(app)?.service?.label ?: "꺼짐" }
+            Item("🤖", "AI 연결", value = aiName, enabled = true) { aiOpen = true }
+            if (aiOpen) com.oasisreader.app.ai.AiSetupDialog { aiOpen = false; aiRev++ }
             var volumeKeys by remember { mutableStateOf(PageKeys.volumeKeys(app)) }
             SwitchItem("🔊", "볼륨 버튼으로 쪽 넘기기", volumeKeys) {
                 volumeKeys = it
