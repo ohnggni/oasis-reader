@@ -285,6 +285,7 @@
     btn.textContent = '찾아보기';
     btn.addEventListener('click', function (e) {
       e.preventDefault();
+      keepOnPage();
       var s = currentSelection() || noteSelection();
       if (!s) return;
       var t = s.text.trim();
@@ -318,6 +319,7 @@
   copyBtn.style.display = 'none';
   copyBtn.addEventListener('click', function (e) {
     e.preventDefault();
+    keepOnPage();
     var s = noteSelection() || currentSelection();
     if (!s) return;
     var t = s.text.trim();
@@ -418,8 +420,7 @@
   }
 
   function showBar() {
-    holdPage();     /* 112: once more before the palette is placed… */
-    keepOnPage();   /* …and the selection ends on this page (the rects are of the page on screen) */
+    holdPage();   /* 112: once more before the palette is placed */
     var s = currentSelection();
     var note = s ? null : noteSelection();
     if (!s && !note) { bar.style.display = 'none'; if (hlStart) refreshStrip(); return; }
@@ -448,6 +449,7 @@
   }
 
   function createFromSelection(color) {
+    keepOnPage();
     var s = currentSelection();
     if (!s) return;
     var range = s.range, text = s.text, from = -1, to = -1;
@@ -505,6 +507,7 @@
   function startLabel() { return hlStart && hlStart.page >= 0 ? (hlStart.page + 1) + '쪽' : '시작점'; }
 
   function startHere() {
+    keepOnPage();
     var s = currentSelection();
     if (!s) return;
     var a = document.createRange(); a.setStart(s.range.startContainer, s.range.startOffset); a.collapse(true);
@@ -574,10 +577,11 @@
     requestAnimationFrame(tickStart);
   }
 
-  /* 112: …nor may the selection run on into the next page, where it can not be seen: its end comes
-     back to the last letter here. Only a selection that starts on this page and was made forward.
-     Called once the selection has rested (showBar): changed under a moving finger, the web view
-     stops following the drag. */
+  /* 112: …nor may what is done with a selection reach into the next page, where it can not be seen:
+     its end comes back to the last letter here. Only a selection that starts on this page and was
+     made forward. Called when the selection is used (a colour, 찾아보기, 여기서 시작, 복사), never
+     while it is being made: the page can not tell whether a handle is still held, and changing the
+     selection under it pulls against the web view (the page itself is held by holdPage). */
   function pageEnd() {
     var x = W() - padR - (cols === 2 ? 4 : 0) - 1, found = null;
     bar.style.visibility = strip.style.visibility = 'hidden';   /* they lie over the last lines */
@@ -592,6 +596,7 @@
     if (!paged || slideRaf !== 0 || pendingTurn !== null) return;
     var s = currentSelection();
     if (!s) return;
+    holdPage();   /* the rects below are of the page on screen */
     var sel = window.getSelection(), r = s.range;
     if (sel.anchorNode !== r.startContainer || sel.anchorOffset !== r.startOffset) return;
     var rs = r.getClientRects(), w = W(), past = false;
