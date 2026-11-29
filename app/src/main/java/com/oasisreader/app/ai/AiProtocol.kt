@@ -30,7 +30,7 @@ data class AiReply(val text: String, val inputTokens: Long, val outputTokens: Lo
  * The three request shapes and their answers, as the services document them (3.2). Nothing here
  * touches the network or Android; [AiClient] sends what these build.
  *
- * - OpenAI 호환 Chat Completions: OpenAI, Meta, 직접 입력
+ * - OpenAI 호환 Chat Completions: OpenAI, 직접 입력
  * - Anthropic Messages
  * - Gemini generateContent
  */
@@ -76,7 +76,7 @@ object AiProtocol {
             AiWire.OPENAI_CHAT -> buildJsonObject {
                 put("model", model)
                 putJsonArray("messages") {
-                    // OpenAI's newer models call the instruction "developer"; the others know "system"
+                    // OpenAI's newer models call the instruction "developer"; compatible servers know "system"
                     addJsonObject { message(if (config.service == AiService.OPENAI) "developer" else "system", prompt.system) }
                     addJsonObject { message("user", prompt.user) }
                 }
@@ -199,9 +199,6 @@ object AiProtocol {
             .distinctBy { it.id }
         return when (service) {
             AiService.OPENAI -> listed.filter { openAiChats(it.id) }.sortedByDescending { it.created }.map { it.id }
-            // "-contributor" models may be trained on what is sent: never the one filled in by itself
-            AiService.META -> listed.map { it.id }.filter { id -> META_NOT_CHAT.none { it in id } }
-                .sortedBy { it.endsWith("-contributor") }
             else -> listed.map { it.id }   // Anthropic lists newest first; a custom server is taken as it is
         }
     }
@@ -217,7 +214,6 @@ object AiProtocol {
 
     fun openAiChats(id: String): Boolean = OPENAI_NOT_CHAT.none { it in id } && !OPENAI_PRO.containsMatchIn(id)
 
-    private val META_NOT_CHAT = listOf("muse-image", "transcribe", "sam-")
     private val GEMINI_NOT_TEXT = listOf("-tts", "-image", "embedding")
 
     private fun geminiVersion(id: String): Double =

@@ -4,16 +4,14 @@ package com.oasisreader.app.ai
 enum class AiWire { OPENAI_CHAT, ANTHROPIC, GEMINI }
 
 /**
- * The five services (3.2). [id] goes into prefs and into the SecureStore name of the key, so it
+ * The four services (3.2). [id] goes into prefs and into the SecureStore name of the key, so it
  * never changes. [base] is empty for 직접 입력 (the reader types the address). [usageUrl] is the
- * service's own console page for the account's use (Meta documents no page of its own for that,
- * so it is the console's first page).
+ * service's own console page for the account's use.
  */
 enum class AiService(val id: String, val label: String, val wire: AiWire, val base: String, val usageUrl: String?) {
     OPENAI("openai", "OpenAI", AiWire.OPENAI_CHAT, "https://api.openai.com/v1", "https://platform.openai.com/analytics/usage"),
     ANTHROPIC("anthropic", "Claude", AiWire.ANTHROPIC, "https://api.anthropic.com/v1", "https://platform.claude.com/usage"),
     GEMINI("gemini", "Gemini", AiWire.GEMINI, "https://generativelanguage.googleapis.com/v1beta", "https://aistudio.google.com/usage"),
-    META("meta", "Meta", AiWire.OPENAI_CHAT, "https://api.meta.ai/v1", "https://dev.meta.ai/"),
     CUSTOM("custom", "직접 입력", AiWire.OPENAI_CHAT, "", null);
 
     /** The name this service's key is kept under in SecureStore. */

@@ -102,12 +102,12 @@
 
 내 API 키로 AI 서비스를 연결합니다. **요금은 키를 만든 본인 계정에** 그 서비스의 기준대로 나갑니다.
 
-1. 서비스의 공식 콘솔에서 키를 만듭니다: [OpenAI](https://platform.openai.com/settings/organization/api-keys) · [Claude](https://platform.claude.com/settings/keys) · [Gemini](https://aistudio.google.com/apikey) · [Meta](https://dev.meta.ai/)
+1. 서비스의 공식 콘솔에서 키를 만듭니다: [OpenAI](https://platform.openai.com/settings/organization/api-keys) · [Claude](https://platform.claude.com/settings/keys) · [Gemini](https://aistudio.google.com/apikey)
 2. **설정 › 읽기 › AI 연결**에서 서비스를 고르고 키를 붙여 넣습니다. **연결 시험**(토큰을 쓰지 않음)을 누르면 모델 목록이 채워집니다. 모델 이름은 직접 입력해도 됩니다.
 3. **저장**. 책(EPUB · TXT)에서 **☰ › ✨ AI › 이 장 요약**.
 
 - **직접 입력**은 OpenAI 호환 주소(`https://…/v1`)를 씁니다. 키를 확인하지 않는 서버라면 아무 글자나 넣습니다.
-- 요약할 때 **지금 장의 본문이 고른 서비스로 보내집니다**(책 파일은 보내지 않음). Meta의 이름이 `-contributor`로 끝나는 모델은 보낸 내용이 모델 학습에 쓰일 수 있습니다.
+- 요약할 때 **지금 장의 본문이 고른 서비스로 보내집니다**(책 파일은 보내지 않음).
 - 아주 긴 장은 나눠서 요약한 뒤 합치므로 여러 번 요청합니다.
 - 만든 요약은 폰에 남아 다음에 바로 보이고, **다시**를 눌러야 새로 만듭니다. 책을 서재에서 지우면 함께 지워집니다.
 - AI 연결 창의 "이번 달 N토큰"은 이 폰이 받은 응답에 적힌 값을 더한 것입니다. 취소하거나 실패한 요청은 빠지고, 모델에 따라 생각에 쓴 토큰이 빠질 수 있으니 정확한 사용량은 **사용량 페이지**에서 봅니다.

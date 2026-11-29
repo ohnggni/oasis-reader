@@ -16,6 +16,8 @@ object AiPrefs {
     const val CUSTOM_URL = "custom_url"
     const val MONTH = "token_month"
     const val TOKENS = "tokens"
+    const val REMOVED_KEY = "ai_key_meta"
+    const val REMOVED_MODEL = "model_meta"
 
     fun modelOf(s: AiService) = "model_${s.id}"
 
@@ -47,6 +49,16 @@ object AiPrefs {
 
     /** 지우기: only this service's key. Its model and address stay. */
     fun forgetKey(c: Context, s: AiService) = SecureStore(c.applicationContext).put(s.secureName, null)
+
+    /**
+     * Meta is no longer offered: removes the key and model a phone may still hold for it (run at app
+     * start; nothing happens once they are gone). A phone that had chosen it shows 꺼짐.
+     */
+    fun dropRemovedService(c: Context) {
+        SecureStore(c.applicationContext).put(REMOVED_KEY, null)
+        val p = of(c)
+        if (p.contains(REMOVED_MODEL)) p.edit().remove(REMOVED_MODEL).apply()
+    }
 
     // ── this month's tokens, as the services reported them to this phone ──
 

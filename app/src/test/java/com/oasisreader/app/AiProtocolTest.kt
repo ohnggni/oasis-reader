@@ -34,15 +34,11 @@ class AiProtocolTest {
         )
     }
 
-    @Test fun metaAndCustomUseTheSystemRole() {
-        val meta = AiProtocol.askRequest(AiConfig(AiService.META, "k", "muse"), AiPrompt("s", "u"))
-        assertEquals("https://api.meta.ai/v1/chat/completions", meta.url.toString())
-        assertEquals("Bearer k", meta.header("Authorization"))
-        val expected = json("""{"model":"muse","messages":[{"role":"system","content":"s"},{"role":"user","content":"u"}]}""")
-        assertEquals(expected, body(meta))
-        val custom = AiProtocol.askRequest(AiConfig(AiService.CUSTOM, "k", "muse", "http://192.168.0.2:11434/v1/"), AiPrompt("s", "u"))
+    @Test fun customUsesTheSystemRole() {
+        val custom = AiProtocol.askRequest(AiConfig(AiService.CUSTOM, "k", "m", "http://192.168.0.2:11434/v1/"), AiPrompt("s", "u"))
         assertEquals("http://192.168.0.2:11434/v1/chat/completions", custom.url.toString())
-        assertEquals(expected, body(custom))
+        assertEquals("Bearer k", custom.header("Authorization"))
+        assertEquals(json("""{"model":"m","messages":[{"role":"system","content":"s"},{"role":"user","content":"u"}]}"""), body(custom))
     }
 
     @Test fun anthropicRequest() {
@@ -166,12 +162,6 @@ class AiProtocolTest {
         assertEquals(listOf("claude-b", "claude-a"), AiProtocol.readModels(AiService.ANTHROPIC, listOf(body)))
     }
 
-    @Test fun metaListDropsOtherKindsAndPutsContributorLast() {
-        val body = """{"object":"list","data":[{"id":"muse-spark-1.3-contributor"},{"id":"muse-spark-1.3"},{"id":"muse-image-1.0"},
-            {"id":"muse-voice-transcribe-1.0"},{"id":"sam-3.1"},{"id":"muse-ember-1.0"}]}"""
-        assertEquals(listOf("muse-spark-1.3", "muse-ember-1.0", "muse-spark-1.3-contributor"), AiProtocol.readModels(AiService.META, listOf(body)))
-    }
-
     @Test fun geminiListNeedsGenerateContentAndReadsPages() {
         val first = """{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent","countTokens"]},
             {"name":"models/gemini-embedding-001","supportedGenerationMethods":["embedContent"]},
@@ -205,7 +195,7 @@ class AiProtocolTest {
         assertEquals("요청을 받아 주지 않았습니다", AiProtocol.reason(AiService.GEMINI, 400, "{}"))
         assertEquals(limit, AiProtocol.reason(AiService.OPENAI, 429, ""))
         assertEquals(limit, AiProtocol.reason(AiService.ANTHROPIC, 402, ""))
-        assertEquals("모델이 없습니다", AiProtocol.reason(AiService.META, 404, ""))
+        assertEquals("모델이 없습니다", AiProtocol.reason(AiService.OPENAI, 404, ""))
         assertEquals("모델이나 주소가 없습니다", AiProtocol.reason(AiService.CUSTOM, 404, ""))
         assertEquals("서버 문제(529)", AiProtocol.reason(AiService.ANTHROPIC, 529, ""))
     }
@@ -223,9 +213,13 @@ class AiProtocolTest {
 
     @Test fun namesThatMustNotChange() {
         assertEquals("ai", AiPrefs.NAME)
-        assertEquals(listOf("openai", "anthropic", "gemini", "meta", "custom"), AiService.entries.map { it.id })
+        assertEquals(listOf("openai", "anthropic", "gemini", "custom"), AiService.entries.map { it.id })
         assertEquals("ai_key_gemini", AiService.GEMINI.secureName)
-        assertEquals("model_meta", AiPrefs.modelOf(AiService.META))
-        assertEquals(listOf("OpenAI", "Claude", "Gemini", "Meta", "직접 입력"), AiService.entries.map { it.label })
+        assertEquals("model_gemini", AiPrefs.modelOf(AiService.GEMINI))
+        assertEquals(listOf("OpenAI", "Claude", "Gemini", "직접 입력"), AiService.entries.map { it.label })
+        // what a phone that had the removed service still holds
+        assertNull(AiService.of("meta"))
+        assertEquals("ai_key_meta", AiPrefs.REMOVED_KEY)
+        assertEquals("model_meta", AiPrefs.REMOVED_MODEL)
     }
 }

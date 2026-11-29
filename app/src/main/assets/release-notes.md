@@ -1,7 +1,7 @@
 # 릴리스 노트
 
 ## 3.2
-- AI 연결: 설정 › 읽기 › AI 연결에서 내 키로 OpenAI · Claude · Gemini · Meta · 직접 입력(OpenAI 호환)을 연결합니다
+- AI 연결: 설정 › 읽기 › AI 연결에서 내 키로 OpenAI · Claude · Gemini · 직접 입력(OpenAI 호환)을 연결합니다
 - 이 장 요약: EPUB · TXT를 읽다가 ☰ › ✨ AI › 이 장 요약. 만든 요약은 폰에 남아 다시 바로 보입니다
 
 ## 3.1
