@@ -1,5 +1,7 @@
 package com.oasisreader.app
 
+import com.oasisreader.app.data.BookAbout
+import com.oasisreader.app.data.BookMeta
 import com.oasisreader.app.data.Http
 import com.oasisreader.app.data.MetaApi
 import com.oasisreader.app.data.MetaBook
@@ -87,6 +89,61 @@ class MetaApiTest {
         assertEquals("ok", b.summaryTrust)
         val n = Http.json.decodeFromString(MetaBook.serializer(), """{"id":1,"summary":null,"summary_trust":null}""")
         assertEquals(null, n.summary)
+    }
+
+    private fun decode(json: String) = Http.json.decodeFromString(MetaBook.serializer(), json)
+
+    @Test fun moreAboutABook() {
+        val b = decode("""{"id":7,"display_title":"x","publisher":"갤리온","isbn":"9788901270203",
+            "tags":["레몬심리"," ","처세술"],"categories":["자기계발","심리"],"content_id":14873,
+            "description":"소개글","page_count":284,"published_date":"2023-11-01","badges":["완결"],
+            "star_average":4.5,"enriched":true}""")
+        assertEquals("14873", b.contentId)
+        assertEquals(listOf("완결"), b.badges)
+        assertEquals(
+            BookAbout("갤리온", "2023-11-01", 284, "9788901270203", listOf("자기계발", "심리"), listOf("레몬심리", "처세술"), "소개글"),
+            b.about,
+        )
+        assertEquals("e05-1", decode("""{"id":7,"content_id":"e05-1"}""").contentId)
+    }
+
+    @Test fun nothingMoreAboutABook() {
+        // bookoasis' own shape, and the new fields sent empty
+        for (json in listOf(
+            """{"id":152398,"display_title":"앤틱 로맨틱 03권","series_name":"앤틱","file_format":"cbz","total_pages":190,"summary":"s","summary_trust":"ok"}""",
+            """{"id":1,"publisher":"","isbn":null,"tags":[],"categories":null,"content_id":null,"description":" ","page_count":0,"published_date":null,"badges":null}""",
+        )) {
+            val b = decode(json)
+            assertEquals(BookAbout(), b.about)
+            assertEquals(null, b.contentId)
+            assertTrue(b.badges.isNullOrEmpty())
+        }
+        // the printed book's pages are not the file's
+        assertEquals(190, decode("""{"id":1,"file_format":"cbz","total_pages":190,"page_count":300}""").pageCount)
+    }
+
+    @Test fun summaryWithoutTheDescription() {
+        val cut = BookAbout.Companion::summaryWithout
+        assertEquals("한 줄 요약", cut("한 줄 요약\n\n책 소개 첫 줄\n둘째 줄", "책 소개 첫 줄 둘째  줄"))
+        assertEquals("앞\n\n뒤", cut("앞\n\n가운데\r\n소개\n\n\n뒤", " 가운데 소개\n"))
+        assertEquals("뒤", cut("소개\u00a0글\n\n뒤", "소개 글"))
+        assertEquals(null, cut("소개 글\n", "소개 글"))
+        assertEquals("다른 줄거리", cut(" 다른 줄거리 ", "소개 글"))
+        assertEquals("줄거리", cut("줄거리", null))
+        assertEquals("줄거리", cut("줄거리", "  "))
+        assertEquals(null, cut(null, "소개 글"))
+        assertEquals(null, cut("  ", null))
+    }
+
+    @Test fun aboutFromTheFileBesideTheBook() {
+        val a = BookMeta.about(
+            """{"content_id":"14873","publisher":"갤리온","isbn":"","tags":["가","나"],"categories":["자기계발",{"id":2,"name":"심리"},{"id":3}],
+                "description":"첫 줄\n둘째 줄","page_count":100}""",
+        )!!
+        // isbn only (content_id is no ISBN); no date or page count from this file
+        assertEquals(BookAbout("갤리온", null, null, null, listOf("자기계발", "심리"), listOf("가", "나"), "첫 줄\n둘째 줄"), a)
+        assertEquals(BookAbout(), BookMeta.about("{}"))
+        assertEquals(null, BookMeta.about("{broken"))
     }
 
     @Test fun junkTitles() {

@@ -32,18 +32,96 @@ data class BookMeta(
             return v == "audio" || "audiobook" in v
         }
 
+        private fun read(text: String): JsonObject? =
+            runCatching { Json.parseToJsonElement(text.removePrefix("﻿")) as? JsonObject }.getOrNull()
+
+        private fun JsonObject.str(key: String): String? = when (val v = this[key]) {
+            is JsonPrimitive -> v.contentOrNull
+            is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null } }.joinToString(", ")
+            else -> null
+        }?.trim()?.ifEmpty { null }
+
+        /** The words of a list: plain ones, or the "name" of each object. */
+        private fun JsonObject.words(key: String): List<String> {
+            val v = this[key]
+            return (if (v is JsonArray) v.toList() else listOfNotNull(v)).mapNotNull {
+                ((if (it is JsonObject) it["name"] else it) as? JsonPrimitive)?.contentOrNull
+            }
+        }
+
+        /** 113: what the file says about the book, for the 책 정보 screen. */
+        fun about(text: String): BookAbout? {
+            val o = read(text) ?: return null
+            return BookAbout.of(
+                publisher = o.str("publisher"), isbn = o.str("isbn"), categories = o.words("categories"),
+                tags = o.words("tags"), description = o.str("description"),
+            )
+        }
+
         fun parse(text: String): BookMeta? {
-            val o = runCatching { Json.parseToJsonElement(text.removePrefix("﻿")) as? JsonObject }.getOrNull() ?: return null
-            fun str(key: String): String? = when (val v = o[key]) {
-                is JsonPrimitive -> v.contentOrNull
-                is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null } }.joinToString(", ")
-                else -> null
-            }?.trim()?.ifEmpty { null }
+            val o = read(text) ?: return null
+            fun str(key: String) = o.str(key)
             return BookMeta(
                 title = str("title"), author = str("author"), identifier = str("isbn") ?: str("content_id"),
                 series = str("series_name"), coverUrl = str("cover_url"), fileName = str("file_name"),
                 audio = KIND_KEYS.any { str(it)?.let(::saysAudio) == true },
             )
+        }
+    }
+}
+
+/**
+ * 113: a book's particulars beyond what the app keeps: from a meta API that knows them, or from
+ * the metadata file beside the book. Only shown, never stored in the database.
+ */
+data class BookAbout(
+    val publisher: String? = null,
+    val publishedDate: String? = null,
+    val paperPages: Int? = null,
+    val isbn: String? = null,
+    val categories: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val description: String? = null,
+) {
+    companion object {
+        /** Blanks left out: what is missing shows no line. */
+        fun of(
+            publisher: String? = null, publishedDate: String? = null, paperPages: Int? = null, isbn: String? = null,
+            categories: List<String>? = null, tags: List<String>? = null, description: String? = null,
+        ): BookAbout {
+            fun text(s: String?) = s?.trim()?.ifEmpty { null }
+            fun list(l: List<String>?) = l.orEmpty().mapNotNull(::text).distinct()
+            return BookAbout(
+                text(publisher), text(publishedDate), paperPages?.takeIf { it > 0 }, text(isbn),
+                list(categories), list(tags), text(description),
+            )
+        }
+
+        /**
+         * [summary] to show above a [description]: when the description is inside it (spaces and
+         * line breaks aside) that part goes, with the blank lines around it, so that a server
+         * sending both in one does not show the text twice. null: nothing left to show.
+         */
+        fun summaryWithout(summary: String?, description: String?): String? {
+            val all = summary?.trim()?.ifEmpty { null } ?: return null
+            // with every run of spaces as one, and where each of its letters was
+            fun flat(s: String): Pair<String, List<Int>> {
+                val out = StringBuilder()
+                val at = ArrayList<Int>()
+                s.forEachIndexed { i, c ->
+                    if (!c.isWhitespace()) { out.append(c); at += i }
+                    else if (out.isNotEmpty() && out.last() != ' ') { out.append(' '); at += i }
+                }
+                return out.toString() to at
+            }
+            val part = flat(description.orEmpty()).first.trim()
+            if (part.isEmpty()) return all
+            val (hay, at) = flat(all)
+            val i = hay.indexOf(part)
+            if (i < 0) return all
+            val before = all.substring(0, at[i]).trimEnd()
+            val after = all.substring(at[i + part.length - 1] + 1).trimStart()
+            return listOf(before, after).filter { it.isNotEmpty() }.joinToString("\n\n").ifEmpty { null }
         }
     }
 }

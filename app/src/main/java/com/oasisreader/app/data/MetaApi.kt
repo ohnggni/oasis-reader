@@ -7,6 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.Credentials
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -43,7 +46,19 @@ data class MetaBook(
     @SerialName("cover_url") val coverUrl: String? = null,   // optional: bookoasis thumbnail path
     val summary: String? = null,                              // only from /books/{id}
     @SerialName("summary_trust") val summaryTrust: String? = null,   // "ok" | "suspect" | null
+    // 113: more that some meta servers send (bookoasis' oasis-meta does not)
+    @SerialName("publisher") val publisher: String? = null,
+    @SerialName("isbn") val isbn: String? = null,
+    @SerialName("tags") val tags: List<String>? = null,
+    @SerialName("categories") val categories: List<String>? = null,
+    @SerialName("content_id") val contentIdRaw: JsonElement? = null,   // a string or a number
+    @SerialName("description") val description: String? = null,
+    @SerialName("page_count") val paperPages: Int? = null,             // of the printed book
+    @SerialName("published_date") val publishedDate: String? = null,   // YYYY-MM-DD
+    @SerialName("badges") val badges: List<String>? = null,
 ) {
+    val contentId: String? get() = (contentIdRaw as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
+    val about: BookAbout get() = BookAbout.of(publisher, publishedDate, paperPages, isbn, categories, tags, description)
     val name: String get() = displayTitle?.ifBlank { null } ?: fileName?.substringBeforeLast('.') ?: title ?: "#$id"
     val isComic: Boolean get() = fileFormat?.lowercase() in setOf("cbz", "zip", "cbr")
     /**
