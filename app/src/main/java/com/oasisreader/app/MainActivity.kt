@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
             com.oasisreader.app.audio.AudioProgressSync.schedule(later)     // listening places that did not go out yet
             com.oasisreader.app.data.BookQueue.resumeWaiting(later)         // books still waiting to be received
             com.oasisreader.app.stats.ReadingHabit.ensure(later)
-            com.oasisreader.app.ai.AiPrefs.dropRemovedService(later)        // a service that is no longer offered
+            com.oasisreader.app.ai.AiPrefs.dropLeftovers(later)             // AI settings no version reads any more
             false
         }
         setContent {

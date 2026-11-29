@@ -118,7 +118,7 @@ internal class ChapterSummary(
         try {
             val summary = ChapterSummarizer.summarize(
                 text,
-                ask = { prompt -> AiClient.ask(config, prompt).also { AiPrefs.addTokens(app, it.tokens) } },
+                ask = { prompt -> AiClient.ask(config, prompt).also { AiPrefs.addTokens(app, config.service, it.tokens) } },
                 progress = { n, total -> card = asked.copy(step = "$n/$total") },
             )
             withContext(Dispatchers.IO) {

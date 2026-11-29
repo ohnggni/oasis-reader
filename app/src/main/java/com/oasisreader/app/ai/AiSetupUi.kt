@@ -45,7 +45,7 @@ private fun open(c: Context, url: String) {
     runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-/** 설정 › 읽기 › AI 연결: the service, its key and model, a free connection test, and this month's tokens. */
+/** 설정 › 읽기 › AI 연결: the service, its key and model, a free connection test, and its tokens this month. */
 @Composable
 fun AiSetupDialog(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
@@ -59,7 +59,7 @@ fun AiSetupDialog(onDismiss: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var test by remember { mutableStateOf<Job?>(null) }
-    val used = remember { AiPrefs.tokensThisMonth(ctx) }
+    val used = remember(service) { AiPrefs.tokensThisMonth(ctx, service) }
 
     val ready = key.isNotBlank() && (service != AiService.CUSTOM || url.isNotBlank())
 

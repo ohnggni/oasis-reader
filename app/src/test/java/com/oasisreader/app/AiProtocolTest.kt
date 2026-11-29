@@ -211,11 +211,33 @@ class AiProtocolTest {
         assertEquals(0L, AiPrefs.countIn("2027-11", "2026-11", 25))
     }
 
+    @Test fun eachServiceHasItsOwnCount() {
+        val values = HashMap<String, Any?>()
+        fun add(s: AiService, month: String, more: Long) = values.putAll(AiPrefs.counted(values, s, month, more))
+        fun read(s: AiService, month: String) =
+            AiPrefs.countIn(month, values[AiPrefs.monthOf(s)] as? String, values[AiPrefs.tokensOf(s)] as? Long ?: 0L)
+        add(AiService.OPENAI, "2026-11", 100)
+        add(AiService.GEMINI, "2026-11", 7)
+        add(AiService.OPENAI, "2026-11", 20)
+        assertEquals(120L, read(AiService.OPENAI, "2026-11"))
+        assertEquals(7L, read(AiService.GEMINI, "2026-11"))
+        assertEquals(0L, read(AiService.ANTHROPIC, "2026-11"))
+        assertEquals(0L, read(AiService.CUSTOM, "2026-11"))
+        // a new month starts that service from 0 and leaves the others' counts where they are
+        add(AiService.OPENAI, "2026-12", 5)
+        assertEquals(5L, read(AiService.OPENAI, "2026-12"))
+        assertEquals(7L, read(AiService.GEMINI, "2026-11"))
+        assertEquals(0L, read(AiService.GEMINI, "2026-12"))
+    }
+
     @Test fun namesThatMustNotChange() {
         assertEquals("ai", AiPrefs.NAME)
         assertEquals(listOf("openai", "anthropic", "gemini", "custom"), AiService.entries.map { it.id })
         assertEquals("ai_key_gemini", AiService.GEMINI.secureName)
         assertEquals("model_gemini", AiPrefs.modelOf(AiService.GEMINI))
+        assertEquals("token_month_custom", AiPrefs.monthOf(AiService.CUSTOM))
+        assertEquals("tokens_openai", AiPrefs.tokensOf(AiService.OPENAI))
+        assertEquals(listOf("token_month", "tokens"), AiPrefs.OLD_TOTAL)
         assertEquals(listOf("OpenAI", "Claude", "Gemini", "직접 입력"), AiService.entries.map { it.label })
         // what a phone that had the removed service still holds
         assertNull(AiService.of("meta"))
