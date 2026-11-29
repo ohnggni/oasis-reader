@@ -211,6 +211,16 @@
     return { s: out, map: map };
   }
 
+  /* the same with the whitespace taken out altogether */
+  function squeeze(s) {
+    var out = '', map = [];
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (!/\s/.test(c)) { out += c; map.push(i); }
+    }
+    return { s: out, map: map };
+  }
+
   function wrapRange(idx, start, end, id, color) {
     var nodes = idx.nodes;
     for (var k = nodes.length - 1; k >= 0; k--) {
@@ -234,24 +244,30 @@
     if (!h || !h.text || h.text.trim().length < 2) return false;
     if (content.querySelector('mark[data-hl="' + h.id + '"]')) return true;
     var idx = textIndex();
-    var F = collapse(idx.full);
-    var T = collapse(h.text.trim()).s.trim();
-    if (!T) return false;
-    var tail = h.anchor ? collapse(h.anchor).s.trim().slice(-20) : '';
-    var at = -1, from = 0, first = -1;
-    while (true) {
-      var p = F.s.indexOf(T, from);
-      if (p < 0) break;
-      if (first < 0) first = p;
-      if (!tail) { at = p; break; }
-      var upto = F.s.slice(0, p + T.length).trim();
-      if (upto.slice(-tail.length) === tail) { at = p; break; }
-      from = p + 1;
+    /* where h.text is in the chapter, the text, it and the anchor all made [flat]; null: nowhere */
+    function find(flat) {
+      var F = flat(idx.full);
+      var T = flat(h.text.trim()).s.trim();
+      if (!T) return null;
+      var tail = h.anchor ? flat(h.anchor).s.trim().slice(-20) : '';
+      var at = -1, from = 0, first = -1;
+      while (true) {
+        var p = F.s.indexOf(T, from);
+        if (p < 0) break;
+        if (first < 0) first = p;
+        if (!tail) { at = p; break; }
+        var upto = F.s.slice(0, p + T.length).trim();
+        if (upto.slice(-tail.length) === tail) { at = p; break; }
+        from = p + 1;
+      }
+      if (at < 0) at = first;
+      return at < 0 ? null : { start: F.map[at], end: F.map[at + T.length - 1] + 1 };
     }
-    if (at < 0) at = first;
-    if (at < 0) return false;
-    var start = F.map[at], end = F.map[at + T.length - 1] + 1;
-    wrapRange(idx, start, end, h.id, h.color);
+    /* 114: a selection's text has a line break between two paragraphs; a book with no space between
+       their tags has none there, so when that fails, compare with no whitespace at all */
+    var found = find(collapse) || find(squeeze);
+    if (!found) return false;
+    wrapRange(idx, found.start, found.end, h.id, h.color);
     return true;
   }
 
