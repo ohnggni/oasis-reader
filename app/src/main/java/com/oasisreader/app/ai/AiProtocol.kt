@@ -181,8 +181,8 @@ object AiProtocol {
 
     /**
      * The model names to offer from one or more list bodies: only ones that can be asked for a
-     * text answer, newest first where the service says which is newer. The first is filled in
-     * when no model is chosen yet.
+     * text answer, newest first where the service says which is newer. [recommended] picks the
+     * one to fill in when no model is chosen yet.
      */
     fun readModels(service: AiService, bodies: List<String>): List<String> {
         val roots = bodies.map { Http.json.parseToJsonElement(it) as? JsonObject ?: throw IllegalStateException("not an object") }
@@ -218,6 +218,34 @@ object AiProtocol {
 
     private fun geminiVersion(id: String): Double =
         Regex("^gemini-(\\d+(?:\\.\\d+)?)").find(id)?.groupValues?.get(1)?.toDoubleOrNull() ?: -1.0
+
+    // ── the model to suggest ──
+
+    /** A snapshot of one day: "-2026-10-01" at the end. The name without it is the one that moves on. */
+    private val DATED = Regex("-20\\d{2}-\\d{2}-\\d{2}$")
+
+    /** OpenAI's small, cheap families, the preferred one first. */
+    private val OPENAI_SMALL = listOf("luna", "nano", "mini")
+
+    /**
+     * The model of [models] (as [readModels] ordered them) to suggest: the service's small, quick
+     * one, told by its name — names change too often to be written here. Null when no name fits, and
+     * for 직접 입력.
+     */
+    fun recommended(service: AiService, models: List<String>): String? = when (service) {
+        AiService.ANTHROPIC -> models.firstOrNull { "haiku" in it }   // listed newest first
+        AiService.OPENAI -> OPENAI_SMALL.firstNotNullOfOrNull { family ->
+            val these = models.filter { family in it }   // newest first
+            these.firstOrNull { !DATED.containsMatchIn(it) } ?: these.firstOrNull()
+        }
+        AiService.GEMINI -> {
+            val lite = models.filter { "flash-lite" in it }
+            val settled = lite.filterNot { "preview" in it || "exp" in it }
+            // the first of the highest version
+            settled.ifEmpty { lite }.maxByOrNull { geminiVersion(it) }
+        }
+        AiService.CUSTOM -> null
+    }
 
     // ── errors ──
 

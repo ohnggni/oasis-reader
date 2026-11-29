@@ -183,6 +183,44 @@ class AiProtocolTest {
         assertEquals(emptyList<String>(), AiProtocol.readModels(AiService.CUSTOM, listOf("""{"data":[]}""")))
     }
 
+    // ── the model to suggest ──
+
+    private fun pick(s: AiService, vararg ids: String) = AiProtocol.recommended(s, ids.toList())
+
+    @Test fun claudeSuggestsTheFirstHaiku() {
+        assertEquals("claude-haiku-9", pick(AiService.ANTHROPIC, "claude-opus-9", "claude-haiku-9", "claude-haiku-8"))
+        assertNull(pick(AiService.ANTHROPIC, "claude-opus-9", "claude-sonnet-9"))
+    }
+
+    @Test fun openAiSuggestsLunaThenNanoThenMini() {
+        // the list is newest first
+        assertEquals("gpt-6-luna", pick(AiService.OPENAI, "gpt-6-sol", "gpt-7-nano", "gpt-6-luna", "gpt-5.6-luna", "gpt-5-mini"))
+        assertEquals("gpt-6-nano", pick(AiService.OPENAI, "gpt-6", "o5-mini", "gpt-6-nano", "gpt-5-nano"))
+        assertEquals("o5-mini", pick(AiService.OPENAI, "gpt-6", "o5-mini", "gpt-5-mini"))
+        assertNull(pick(AiService.OPENAI, "gpt-6", "gpt-6-sol"))
+    }
+
+    @Test fun openAiPrefersTheNameWithoutADate() {
+        assertEquals("gpt-6-luna", pick(AiService.OPENAI, "gpt-6-luna-2026-10-01", "gpt-6-luna"))
+        assertEquals("gpt-5.6-luna", pick(AiService.OPENAI, "gpt-6-luna-2026-10-01", "gpt-5.6-luna"))
+        // only snapshots: the newest, and still before the next family
+        assertEquals("gpt-6-luna-2026-10-01", pick(AiService.OPENAI, "gpt-7-nano", "gpt-6-luna-2026-10-01", "gpt-6-luna-2026-09-01"))
+    }
+
+    @Test fun geminiSuggestsTheHighestSettledFlashLite() {
+        assertEquals(
+            "gemini-3.1-flash-lite",
+            pick(AiService.GEMINI, "gemini-4.0-flash", "gemini-4.0-flash-lite-preview", "gemini-3.5-flash-lite-exp-0801", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-001", "gemini-flash-lite-latest"),
+        )
+        assertEquals("gemini-4.0-flash-lite-preview", pick(AiService.GEMINI, "gemini-3.5-flash-lite-exp", "gemini-4.0-flash-lite-preview"))
+        assertNull(pick(AiService.GEMINI, "gemini-3.8-flash", "gemini-3.8-pro"))
+    }
+
+    @Test fun noSuggestionForATypedAddress() {
+        assertNull(pick(AiService.CUSTOM, "x-mini", "x-haiku", "x-flash-lite"))
+        for (s in AiService.entries) assertNull(pick(s))
+    }
+
     // ── errors ──
 
     @Test fun reasons() {

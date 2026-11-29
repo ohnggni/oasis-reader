@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -81,7 +82,7 @@ fun AiSetupDialog(onDismiss: () -> Unit) {
                 if (list.isEmpty()) status = "모델 목록이 없습니다"
                 else {
                     status = "✅ 연결됐습니다 · 모델 ${list.size}개"
-                    if (model.isBlank()) model = list.first()
+                    if (model.isBlank()) model = AiProtocol.recommended(asked.service, list) ?: list.first()
                     menu = thenOpen
                 }
             } catch (e: CancellationException) {
@@ -131,8 +132,21 @@ fun AiSetupDialog(onDismiss: () -> Unit) {
                                 modifier = Modifier.semantics { contentDescription = "모델 목록" },
                             ) { Text("▾") }
                             OgMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                val suggested = AiProtocol.recommended(service, models)
                                 models.forEach { m ->
-                                    DropdownMenuItem(text = { Text(m) }, onClick = { model = m; menu = false })
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(m, Modifier.weight(1f, fill = false))
+                                                if (m == suggested) Text(
+                                                    "추천", style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(start = 8.dp),
+                                                )
+                                            }
+                                        },
+                                        onClick = { model = m; menu = false },
+                                    )
                                 }
                             }
                         }
