@@ -4,7 +4,6 @@ import android.content.Context
 import com.oasisreader.app.data.Server
 import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.data.RemoteAddress
-import com.oasisreader.app.data.BookMeta
 import com.oasisreader.app.data.Sidecar
 import com.oasisreader.app.data.Sidecars
 import java.io.Closeable
@@ -145,7 +144,7 @@ object Remote {
 
     /**
      * 109: the metadata file and picture beside each of [books], all in the folder [listing]
-     * lists — book path → paths. Json files are opened only to look for "file_name".
+     * lists — book path → paths. Only metadata.json and meta.json are opened here.
      */
     fun sidecars(fs: RemoteFs, listing: List<RemoteFile>, books: List<RemoteFile>): Map<String, Sidecar> {
         val files = listing.filter { !it.isDir && !it.name.startsWith(".") }.associateBy { it.name }
@@ -153,7 +152,7 @@ object Remote {
             val f = files.getValue(name)
             if (f.size > Sidecars.MAX_JSON) null else runCatching {
                 fs.openRead(f.path, 0).use { r -> Sidecars.readAtMost(r.input, Sidecars.MAX_JSON) }
-                    ?.let { BookMeta.parse(it.toString(Charsets.UTF_8))?.fileName }
+                    ?.toString(Charsets.UTF_8)
             }.getOrNull()
         }
         return books.mapNotNull { b ->

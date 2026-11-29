@@ -50,50 +50,116 @@ class BookMetaTest {
 
     private val never: (String) -> String? = { error("must not be read: $it") }
 
+    private fun one(book: String, files: List<String>, text: Map<String, String> = emptyMap()) =
+        Sidecars.match(listOf(book), files) { text[it] }[book]
+
     @Test fun sameNameFilesGoWithTheirBook() {
         val files = listOf("책.epub", "책.json", "책.jpg", "둘째.cbz", "둘째.PNG", "셋째.pdf", "metadata.json")
         val got = Sidecars.match(listOf("책.epub"), files, never)
         assertEquals(mapOf("책.epub" to Sidecar("책.json", "책.jpg")), got)
-        assertEquals(Sidecar(null, "둘째.PNG"), Sidecars.match(listOf("둘째.cbz"), files) { null }["둘째.cbz"])
-        assertEquals(emptyMap<String, Sidecar>(), Sidecars.match(listOf("셋째.pdf"), files) { null })
+        assertEquals(Sidecar(null, "둘째.PNG"), one("둘째.cbz", files))
+        assertNull(one("셋째.pdf", files))
     }
 
     @Test fun jpgComesBeforeJpegAndPng() {
-        val files = listOf("a.png", "a.jpeg", "a.jpg")
-        assertEquals("a.jpg", Sidecars.match(listOf("a.epub"), files) { null }["a.epub"]?.image)
-        assertEquals("a.jpeg", Sidecars.match(listOf("a.epub"), files.dropLast(1)) { null }["a.epub"]?.image)
+        val files = listOf("a.epub", "a.png", "a.jpeg", "a.jpg")
+        assertEquals("a.jpg", one("a.epub", files)?.image)
+        assertEquals("a.jpeg", one("a.epub", files.dropLast(1))?.image)
     }
 
     @Test fun anExactNameBeatsOneThatDiffersInCase() {
-        val files = listOf("A.JSON", "a.json")
+        val files = listOf("a.epub", "A.JSON", "a.json")
         assertEquals("a.json", Sidecars.match(listOf("a.epub"), files, never)["a.epub"]?.json)
-        assertEquals("A.JSON", Sidecars.match(listOf("a.epub"), listOf("A.JSON"), never)["a.epub"]?.json)
+        assertEquals("A.JSON", Sidecars.match(listOf("a.epub"), listOf("a.epub", "A.JSON"), never)["a.epub"]?.json)
     }
 
-    @Test fun fileNameInsidePairsABookWithNoJsonOfItsName() {
-        val inside = mapOf("100.json" to "다른.epub", "200.json" to "책.epub", "broken.json" to null)
-        val asked = ArrayList<String>()
-        val files = inside.keys.toList() + "있음.json"
-        val got = Sidecars.match(listOf("책.epub", "있음.epub", "없음.epub"), files) { asked += it; inside[it] }
-        assertEquals(Sidecar("200.json", null), got["책.epub"])
-        assertEquals(Sidecar("있음.json", null), got["있음.epub"])
-        assertNull(got["없음.epub"])
-        // each other json once, never the one a book took by its name
-        assertEquals(listOf("100.json", "200.json", "broken.json"), asked)
+    @Test fun ownNameThenMetadataThenMeta() {
+        val any = """{"title": "x"}"""
+        val text = mapOf("metadata.json" to any, "meta.json" to any)
+        val all = listOf("책.epub", "meta.json", "metadata.json", "책.json")
+        assertEquals("책.json", one("책.epub", all, text)?.json)
+        assertEquals("metadata.json", one("책.epub", all - "책.json", text)?.json)
+        assertEquals("meta.json", one("책.epub", listOf("책.epub", "meta.json"), text)?.json)
+        assertEquals("Metadata.JSON", one("책.epub", listOf("책.epub", "Metadata.JSON"), mapOf("Metadata.JSON" to any))?.json)
     }
 
-    @Test fun anotherBooksOwnJsonIsNotOpened() {
-        // one book of the folder is asked about (다음 권, a single download)
-        val files = listOf("1.epub", "1.json", "1.jpg", "2.cbz", "2.json", "3.epub", "x.json")
+    @Test fun inAFolderOfSeveralBooksTheSharedJsonMustNameTheBook() {
+        val files = listOf("1.epub", "2.cbz", "3.pdf", "metadata.json", "meta.json", "cover.jpg")
+        val text = mapOf("metadata.json" to """{"file_name": "2.cbz"}""", "meta.json" to """{"file_name": "경로/3.pdf"}""")
         val asked = ArrayList<String>()
-        val got = Sidecars.match(listOf("3.epub"), files) { asked += it; "3.epub" }
-        assertEquals(Sidecar("x.json", null), got["3.epub"])
-        assertEquals(listOf("x.json"), asked)
+        val got = Sidecars.match(listOf("1.epub", "2.cbz", "3.pdf"), files) { asked += it; text[it] }
+        assertEquals(mapOf("2.cbz" to Sidecar("metadata.json", null), "3.pdf" to Sidecar("meta.json", null)), got)
+        assertEquals(listOf("metadata.json", "meta.json"), asked)   // once each
+        // no file_name: nobody's, when there are several
+        assertNull(one("1.epub", files, mapOf("metadata.json" to """{"title": "x"}""")))
+    }
+
+    @Test fun oneBookOfAFolderCountsEvenWhenAskedAlone() {
+        // 다음 권, a single download: the folder, not the question, says how many books there are
+        val files = listOf("1.epub", "2.epub", "metadata.json")
+        assertNull(one("2.epub", files, mapOf("metadata.json" to """{"title": "x"}""")))
+    }
+
+    @Test fun theOnlyBookOfAFolderNeedsNoFileName() {
+        val files = listOf("책.epub", "metadata.json", "memo.nfo")
+        assertEquals("metadata.json", one("책.epub", files, mapOf("metadata.json" to """{"title": "x"}"""))?.json)
+        assertEquals("metadata.json", one("책.epub", files, mapOf("metadata.json" to """{"file_name": "책.epub"}"""))?.json)
+        // naming another file: not this book's
+        assertNull(one("책.epub", files, mapOf("metadata.json" to """{"file_name": "다른.epub"}""")))
+    }
+
+    @Test fun whatMetadataCannotGiveMetaMay() {
+        val files = listOf("책.epub", "metadata.json", "meta.json")
+        val good = """{"title": "x"}"""
+        for (bad in listOf("""{"file_name": "다른.epub"}""", """{"schema": "shyni.audiobook"}""", "{broken")) {
+            assertEquals(bad, "meta.json", one("책.epub", files, mapOf("metadata.json" to bad, "meta.json" to good))?.json)
+        }
+        assertNull(one("책.epub", files))   // neither can be read
+    }
+
+    @Test fun audiobookJsonIsPassedOver() {
+        val files = listOf("책.epub", "metadata.json", "cover.jpg")
+        for (kind in listOf(
+            """"schema": "shyni.audiobook"""", """"type": "AudioBook"""", """"format": "audio_book"""",
+            """"content_type": "audio"""", """"content_type": "audiobook", "file_name": "책.epub"""",
+        )) {
+            assertEquals(kind, true, BookMeta.parse("{$kind}")?.audio)
+            assertNull(kind, one("책.epub", files, mapOf("metadata.json" to """{"title": "x", $kind}""")))
+        }
+        val ebook = """{"schema_version": 1, "type": "ebook", "format": "epub", "content_type": "ebook", "title": "audiobook"}"""
+        assertEquals(false, BookMeta.parse(ebook)?.audio)
+        assertEquals(false, BookMeta.parse(welaaa)?.audio)
+    }
+
+    @Test fun coverFileOnlyForTheOnlyBookPairedThroughASharedName() {
+        val json = mapOf("metadata.json" to """{"file_name": "책.epub"}""", "meta.json" to "{}")
+        val base = listOf("책.epub", "metadata.json", "cover.png", "cover.jpeg")
+        assertEquals("cover.jpeg", one("책.epub", base, json)?.image)
+        assertEquals("cover.jpg", one("책.epub", base + "cover.jpg", json)?.image)
+        assertEquals("Cover.JPG", one("책.epub", listOf("책.epub", "meta.json", "Cover.JPG"), json)?.image)
+        // the book's own picture comes first
+        assertEquals("책.png", one("책.epub", base + "책.png", json)?.image)
+        // several books · its own json · no json at all: cover.jpg is nobody's
+        assertNull(one("책.epub", base + "둘.epub", json)?.image)
+        assertNull(one("책.epub", base + "책.json", json)?.image)
+        assertNull(one("책.epub", listOf("책.epub", "cover.jpg")))
+    }
+
+    @Test fun anyOtherJsonIsNoLongerPaired() {
+        val files = listOf("책.epub", "100.json", "info.json")
+        assertEquals(emptyMap<String, Sidecar>(), Sidecars.match(listOf("책.epub"), files, never))
+    }
+
+    @Test fun aBookCalledMetadataKeepsItsJson() {
+        val files = listOf("metadata.epub", "other.epub", "metadata.json")
+        val got = Sidecars.match(listOf("metadata.epub", "other.epub"), files) { """{"file_name": "other.epub"}""" }
+        assertEquals(mapOf("metadata.epub" to Sidecar("metadata.json", null)), got)
     }
 
     @Test fun decomposedHangulStillPairs() {
         val nfd = Normalizer.normalize("책.epub", Normalizer.Form.NFD)
-        assertEquals("1.json", Sidecars.match(listOf(nfd), listOf("1.json")) { "책.epub" }[nfd]?.json)
+        val files = listOf(nfd, "다른.epub", "metadata.json")
+        assertEquals("metadata.json", one(nfd, files, mapOf("metadata.json" to """{"file_name": "책.epub"}"""))?.json)
     }
 
     @Test fun anythingBesideNeedsAJsonOrAPicture() {

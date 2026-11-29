@@ -90,9 +90,7 @@ object FolderImport {
             }
             val names = files.keys.toList()
             val beside = if (here.isEmpty() || !Sidecars.any(names)) emptyMap() else
-                Sidecars.match(here.map { it.name }, names) { n ->
-                    readText(context, tree, files.getValue(n))?.let { BookMeta.parse(it)?.fileName }
-                }
+                Sidecars.match(here.map { it.name }, names) { n -> readText(context, tree, files.getValue(n)) }
             here.forEach { item ->
                 val s = beside[item.name]
                 out += if (s == null) item else item.copy(sidecar = Sidecar(s.json?.let { files[it] }, s.image?.let { files[it] }))
