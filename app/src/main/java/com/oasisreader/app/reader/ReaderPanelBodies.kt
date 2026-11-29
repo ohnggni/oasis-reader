@@ -128,11 +128,13 @@ internal fun ColumnScope.PagePanelBody(
 /** The ☰ panel: the grid of places to go and things to do with this book. */
 @Composable
 internal fun ColumnScope.NavPanelBody(
-    hasBook: Boolean, aloud: Boolean, bookmarkCount: Int, finished: Boolean, canOrigin: Boolean,
+    hasBook: Boolean, aloud: Boolean, bookmarkCount: Int, finished: Boolean, canOrigin: Boolean, canAi: Boolean,
+    onSummary: () -> Unit,
     onToc: () -> Unit, onSearch: () -> Unit, onAloud: () -> Unit, onMarks: () -> Unit, onHighlights: () -> Unit,
     onExport: () -> Unit, onFinished: (Boolean) -> Unit, onNext: () -> Unit, onFolder: () -> Unit,
 ) {
     fun T(e: String, l: String, f: () -> Unit) = com.oasisreader.app.ui.PanelTile(e, l, f)
+    var aiMenu by remember { mutableStateOf(false) }
     com.oasisreader.app.ui.PanelGrid(buildList {
         if (hasBook) add(T("📑", "목차", onToc))
         if (hasBook) add(T("🔍", "검색", onSearch))
@@ -143,5 +145,20 @@ internal fun ColumnScope.NavPanelBody(
         add(T(if (finished) "↩️" else "✅", if (finished) "읽음 취소" else "다 읽음") { onFinished(finished) })
         add(T("⏭️", "다음 권", onNext))
         if (canOrigin) add(T("📂", "있던 폴더", onFolder))
+        // ✨ AI: only with a key saved, on an EPUB or text book
+        if (canAi) add(
+            com.oasisreader.app.ui.PanelTile(
+                "✨", "AI",
+                menu = {
+                    com.oasisreader.app.ui.OgMenu(expanded = aiMenu, onDismissRequest = { aiMenu = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { com.oasisreader.app.ui.Text("이 장 요약") },
+                            onClick = { aiMenu = false; onSummary() },
+                        )
+                    }
+                },
+                onClick = { aiMenu = true },
+            ),
+        )
     })
 }

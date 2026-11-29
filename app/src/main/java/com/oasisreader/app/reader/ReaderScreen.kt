@@ -422,6 +422,11 @@ private fun ReaderBody(
     var lookupText by remember { mutableStateOf<String?>(null) }
     lookupText?.let { t -> com.oasisreader.app.ui.LookupDialog(t) { lookupText = null } }
 
+    // ✨ AI › 이 장 요약 (3.2)
+    val summary = remember(bookId) { ChapterSummary(app, store, bookId, scope) }
+    // whether a key is saved: asked again each time ☰ opens
+    val aiOn = remember(panel == Panel.NAV) { panel == Panel.NAV && com.oasisreader.app.ai.AiPrefs.active(app) != null }
+
     var exportOpen by remember { mutableStateOf(false) }
     if (exportOpen) com.oasisreader.app.ui.HighlightExportDialog(bookId) { exportOpen = false }
 
@@ -440,6 +445,8 @@ private fun ReaderBody(
         lastActive = System.currentTimeMillis()
         // with a settings panel open, the first press only closes it
         if (panel != Panel.NONE) { panel = Panel.NONE; return@PageTurnKeys }
+        // the summary card the same; while it is being made the page stays put
+        summary.card?.let { if (!it.busy) summary.close(); return@PageTurnKeys }
         webView?.evaluateJavascript(if (dir > 0) "Reader.next()" else "Reader.prev()", null)
     }
 
@@ -650,6 +657,11 @@ private fun ReaderBody(
                         Panel.NAV -> NavPanelBody(
                             hasBook = p != null, aloud = al.active, bookmarkCount = bookmarks.size,
                             finished = book?.finishedAt != null, canOrigin = canOpenOrigin(book),
+                            canAi = aiOn && p != null && (book?.format == BookStore.FORMAT_EPUB || book?.format == BookStore.FORMAT_TXT),
+                            onSummary = {
+                                panel = Panel.NONE; barsVisible = false
+                                p?.spine?.getOrNull(curIndex)?.let { summary.open(curIndex, it.path, fileTitle.ifBlank { title }) }
+                            },
                             onToc = { panel = Panel.NONE; tocOpen = true },
                             onSearch = { findOpen = true },
                             onAloud = { if (al.active) al.stop() else requestAloud() },
@@ -694,7 +706,7 @@ private fun ReaderBody(
             }
 
             ReaderBookmarkCorner(
-                ready = state is LoadState.Ready, showBars = showBars, panelNone = panel == Panel.NONE, marked = hereMark != null,
+                ready = state is LoadState.Ready, showBars = showBars, panelNone = panel == Panel.NONE && summary.card == null, marked = hereMark != null,
                 readingChrome = readingChrome, sidePad = sidePad, onToggle = { toggleBookmark() },
             )
 
@@ -743,6 +755,8 @@ private fun ReaderBody(
                 onClose = { panel = Panel.NONE; barsVisible = true; barsShownAt = System.currentTimeMillis() },
                 panelBody = panelBody,
             )
+
+            ChapterSummaryCard(summary, barColor = barColor, chrome = chrome)
         }
     }
 

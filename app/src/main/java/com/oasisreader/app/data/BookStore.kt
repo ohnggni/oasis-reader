@@ -367,6 +367,7 @@ class BookStore(private val context: Context) {
         synchronized(comicCache) { comicCache.remove(id) }
         dir(id).deleteRecursively()
         File(context.filesDir, "media/$id").deleteRecursively()   // an audiobook kept on the phone
+        com.oasisreader.app.ai.SummaryCache(context.filesDir).forget(id)   // its chapter summaries
     }
 
     /** Bytes the book's files take (original + unpacked content). */
