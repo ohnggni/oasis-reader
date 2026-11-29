@@ -46,6 +46,19 @@ class BookQuestionTest {
         assertEquals(98, BookQuestion.tail(emoji, max = 99).length)   // not half a character
     }
 
+    @Test fun nothingReadIsLeftBetweenTheStoryAndTheTextSent() {
+        assertTrue(!BookQuestion.isCut("가".repeat(120), max = 100))
+        assertTrue(BookQuestion.isCut("가".repeat(121), max = 100))
+        assertTrue(BookQuestion.reaches(told = 0, now = 120, max = 100))   // sent whole
+        assertTrue(BookQuestion.reaches(told = 300, now = 380, max = 100))
+        assertTrue(!BookQuestion.reaches(told = 300, now = 381, max = 100))
+        // whatever is sent starts at or before where a story that reaches ends
+        val text = (1..60).joinToString("\n") { "$it".padEnd(9, '.') }
+        for (told in 0..text.length step 7) {
+            if (BookQuestion.reaches(told, text.length, max = 100)) assertTrue(text.length - BookQuestion.tail(text, max = 100).length <= told)
+        }
+    }
+
     @Test fun answersThatCannotBeShown() {
         fun why(r: AiReply) = try {
             BookQuestion.answer(r)

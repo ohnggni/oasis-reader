@@ -45,7 +45,7 @@ internal class ReaderAi(
     )
 
     /** A story told while this book is open: 묻기 uses it again instead of making another. */
-    private data class Told(val spine: Int, val fraction: Float, val story: String, val note: String?) {
+    private data class Told(val spine: Int, val fraction: Float, val chars: Int, val story: String, val note: String?) {
         /** Only for the same chapter and not further back: it must not tell what is still ahead. */
         fun covers(place: Place) = spine == place.spine && fraction <= place.fraction
     }
@@ -184,9 +184,9 @@ internal class ReaderAi(
         val question = asked.asking ?: return
         val place = asked.place
         val here = readSoFar(place)
-        // in the first chapter there is nothing before the text that is sent anyway
-        val story = told?.takeIf { it.covers(place) }
-            ?: if (place.spine > 0) tell(asked, config, confirmed, here) ?: return else null
+        // in the first chapter there is nothing before the text that is sent, unless that is too long to send whole
+        val story = told?.takeIf { it.covers(place) && BookQuestion.reaches(it.chars, here.length) }
+            ?: if (place.spine > 0 || BookQuestion.isCut(here)) tell(asked, config, confirmed, here) ?: return else null
         if (story?.story.isNullOrBlank() && here.isBlank()) throw ChapterSummarizer.Failed("아직 읽은 내용이 없습니다")
         val reply = asker(config)(BookQuestion.prompt(story?.story.orEmpty(), here, asked.talk, question))
         val turn = BookQuestion.Turn(question, BookQuestion.answer(reply))
@@ -209,7 +209,9 @@ internal class ReaderAi(
             card = asked.copy(busy = false, toMake = plan.toMake)
             return null
         }
-        if (asked.kind == Kind.ASK && plan.chapters.isEmpty()) return Told(place.spine, place.fraction, "", null)
+        if (asked.kind == Kind.ASK && plan.chapters.isEmpty() && !BookQuestion.isCut(here)) {
+            return Told(place.spine, place.fraction, here.length, "", null)
+        }
         val ask = asker(config)
         val earlier = StorySoFar.fill(
             plan,
@@ -221,7 +223,7 @@ internal class ReaderAi(
         card = asked   // the chapters are done: what is left has no count
         val story = ChapterSummarizer.storySoFar(earlier.summaries, here, ask)
         val note = if (earlier.left > 0) "요약하지 못한 장 ${earlier.left}개는 빠졌어요" else null
-        return Told(place.spine, place.fraction, story, note).also { told = it }
+        return Told(place.spine, place.fraction, here.length, story, note).also { told = it }
     }
 
     private class Unreadable : Exception()

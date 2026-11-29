@@ -25,12 +25,21 @@ object BookQuestion {
         ).joinToString("\n\n"),
     )
 
+    /** Whether only the end of this chapter text is sent: the story must then tell its beginning. */
+    fun isCut(here: String, max: Int = ChapterText.PIECE): Boolean = here.length > max + max / 5
+
+    /**
+     * Whether a story told when [told] characters of the chapter had been read still serves at
+     * [now] characters: what it does not tell must all be in the text that is sent.
+     */
+    fun reaches(told: Int, now: Int, max: Int = ChapterText.PIECE): Boolean = now <= max + max / 5 || now - told <= max - max / 5
+
     /**
      * The end of a very long chapter text, about [max] characters from a paragraph's start: what
      * came before it is in the story.
      */
     fun tail(text: String, max: Int = ChapterText.PIECE): String {
-        if (text.length <= max + max / 5) return text
+        if (!isCut(text, max)) return text
         var from = text.length - max
         val line = text.indexOf('\n', from - 1)
         if (line >= 0 && line + 1 - from <= max / 5) from = line + 1
