@@ -435,8 +435,11 @@
     copyBtn.style.display = note ? '' : 'none';
     openBtn.style.display = note && looseUrl(note.text) ? '' : 'none';
     if (ending) { fromLbl.textContent = startLabel() + '부터'; setStrip(false); }
-    /* above the first line of the selection: a selection is usually dragged downward, so the
-       bar stays out of the way of the end handle (below only when there is no room above) */
+    /* away from the end that is being moved (112: a drag that meets the bar flashes). A selection
+       dragged downward: above its first line (below only when there is no room above). One dragged
+       upward (its focus is its start): below it, at the screen's bottom edge at the lowest. */
+    var sel = window.getSelection(), g = sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+    var up = !!g && sel.focusNode === g.startContainer && sel.focusOffset === g.startOffset;
     var rects = s.range.getClientRects();
     var rect = rects.length ? rects[0] : s.range.getBoundingClientRect();
     var all = s.range.getBoundingClientRect();
@@ -444,7 +447,7 @@
     var bw = bar.offsetWidth, bh = bar.offsetHeight;
     var x = Math.max(8, Math.min(W() - bw - 8, rect.left + rect.width / 2 - bw / 2));
     var y = rect.top - bh - 16;
-    if (y < 8) y = Math.min(window.innerHeight - bh - 8, all.bottom + 30);
+    if (up || y < 8) y = Math.min(window.innerHeight - bh - 8, all.bottom + 30);
     bar.style.left = x + 'px';
     bar.style.top = y + 'px';
   }
