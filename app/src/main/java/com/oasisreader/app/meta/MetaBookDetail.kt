@@ -134,6 +134,7 @@ internal fun BookDetail(
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(8.dp))
             InfoLine("저자", b.author?.ifBlank { null }?.let { "$it  (서버 데이터라 틀릴 수 있습니다)" }, labels)
+            InfoLine("원제", about.originalTitle, labels)
             InfoLine("출판사", about.publisher, labels)
             InfoLine("출간일", about.publishedDate, labels)
             InfoLine("종이책 쪽수", about.paperPages?.let { "${it}쪽" }, labels)

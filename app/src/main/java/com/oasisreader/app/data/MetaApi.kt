@@ -56,9 +56,10 @@ data class MetaBook(
     @SerialName("page_count") val paperPages: Int? = null,             // of the printed book
     @SerialName("published_date") val publishedDate: String? = null,   // YYYY-MM-DD
     @SerialName("badges") val badges: List<String>? = null,
+    @SerialName("original_title") val originalTitle: String? = null,   // of a translated book
 ) {
     val contentId: String? get() = (contentIdRaw as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
-    val about: BookAbout get() = BookAbout.of(publisher, publishedDate, paperPages, isbn, categories, tags, description)
+    val about: BookAbout get() = BookAbout.of(publisher, publishedDate, paperPages, isbn, categories, tags, description, originalTitle)
     val name: String get() = displayTitle?.ifBlank { null } ?: fileName?.substringBeforeLast('.') ?: title ?: "#$id"
     val isComic: Boolean get() = fileFormat?.lowercase() in setOf("cbz", "zip", "cbr")
     /**

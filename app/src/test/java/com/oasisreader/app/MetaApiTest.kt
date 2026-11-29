@@ -122,6 +122,15 @@ class MetaApiTest {
         assertEquals(190, decode("""{"id":1,"file_format":"cbz","total_pages":190,"page_count":300}""").pageCount)
     }
 
+    @Test fun originalTitle() {
+        val b = decode("""{"id":1,"original_title":" Das Gewissheitsprinzip "}""")
+        assertEquals("Das Gewissheitsprinzip", b.about.originalTitle)
+        for (json in listOf("""{"id":1}""", """{"id":1,"original_title":null}""", """{"id":1,"original_title":" "}""")) {
+            assertEquals(json, null, decode(json).about.originalTitle)
+        }
+        assertEquals("Emma", BookMeta.about("""{"original_title":"Emma"}""")?.originalTitle)
+    }
+
     @Test fun summaryWithoutTheDescription() {
         val cut = BookAbout.Companion::summaryWithout
         assertEquals("한 줄 요약", cut("한 줄 요약\n\n책 소개 첫 줄\n둘째 줄", "책 소개 첫 줄 둘째  줄"))

@@ -54,7 +54,7 @@ data class BookMeta(
             val o = read(text) ?: return null
             return BookAbout.of(
                 publisher = o.str("publisher"), isbn = o.str("isbn"), categories = o.words("categories"),
-                tags = o.words("tags"), description = o.str("description"),
+                tags = o.words("tags"), description = o.str("description"), originalTitle = o.str("original_title"),
             )
         }
 
@@ -82,18 +82,20 @@ data class BookAbout(
     val categories: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
     val description: String? = null,
+    val originalTitle: String? = null,
 ) {
     companion object {
         /** Blanks left out: what is missing shows no line. */
         fun of(
             publisher: String? = null, publishedDate: String? = null, paperPages: Int? = null, isbn: String? = null,
             categories: List<String>? = null, tags: List<String>? = null, description: String? = null,
+            originalTitle: String? = null,
         ): BookAbout {
             fun text(s: String?) = s?.trim()?.ifEmpty { null }
             fun list(l: List<String>?) = l.orEmpty().mapNotNull(::text).distinct()
             return BookAbout(
                 text(publisher), text(publishedDate), paperPages?.takeIf { it > 0 }, text(isbn),
-                list(categories), list(tags), text(description),
+                list(categories), list(tags), text(description), text(originalTitle),
             )
         }
 

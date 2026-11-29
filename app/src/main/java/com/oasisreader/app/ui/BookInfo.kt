@@ -122,6 +122,7 @@ fun BookInfoDialog(b: BookEntity, store: BookStore, onDismiss: () -> Unit) {
                     })
                 }
                 val about = meta?.about ?: saved ?: BookAbout()
+                Line("원제", about.originalTitle)
                 Line("출판사", about.publisher)
                 Line("출간일", about.publishedDate)
                 Line("종이책 쪽수", about.paperPages?.let { "${it}쪽" })
