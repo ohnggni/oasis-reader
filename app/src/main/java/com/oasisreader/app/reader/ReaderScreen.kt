@@ -422,8 +422,8 @@ private fun ReaderBody(
     var lookupText by remember { mutableStateOf<String?>(null) }
     lookupText?.let { t -> com.oasisreader.app.ui.LookupDialog(t) { lookupText = null } }
 
-    // ✨ AI › 이 장 요약 (3.2)
-    val summary = remember(bookId) { ChapterSummary(app, store, bookId, scope) }
+    // ✨ AI (3.2)
+    val ai = remember(bookId) { ReaderAi(app, store, bookId, scope) }
     // whether a key is saved: asked again each time ☰ opens
     val aiOn = remember(panel == Panel.NAV) { panel == Panel.NAV && com.oasisreader.app.ai.AiPrefs.active(app) != null }
 
@@ -445,8 +445,8 @@ private fun ReaderBody(
         lastActive = System.currentTimeMillis()
         // with a settings panel open, the first press only closes it
         if (panel != Panel.NONE) { panel = Panel.NONE; return@PageTurnKeys }
-        // the summary card the same; while it is being made the page stays put
-        summary.card?.let { if (!it.busy) summary.close(); return@PageTurnKeys }
+        // the AI card the same; while an answer is being made the page stays put
+        ai.card?.let { if (!it.busy) ai.close(); return@PageTurnKeys }
         webView?.evaluateJavascript(if (dir > 0) "Reader.next()" else "Reader.prev()", null)
     }
 
@@ -468,6 +468,12 @@ private fun ReaderBody(
     // bars sit two shades off the page so they read as separate from the text
     val barColor = com.oasisreader.app.ui.theme.barColorFor(dark)
     val showBars = barsVisible || state !is LoadState.Ready
+    /** ✨ AI: the card is about the place on screen now; ☰ and the bars make way for it. */
+    fun openAi(open: (ReaderAi.Place) -> Unit) {
+        panel = Panel.NONE; barsVisible = false
+        val spine = p?.spine ?: return
+        if (curIndex in spine.indices) open(ReaderAi.Place(spine.map { it.path }, curIndex, curFraction))
+    }
 
     Box(Modifier.fillMaxSize().background(paper)) {
         if (showBars && !readingChrome.hideStatus) {
@@ -658,10 +664,8 @@ private fun ReaderBody(
                             hasBook = p != null, aloud = al.active, bookmarkCount = bookmarks.size,
                             finished = book?.finishedAt != null, canOrigin = canOpenOrigin(book),
                             canAi = aiOn && p != null && (book?.format == BookStore.FORMAT_EPUB || book?.format == BookStore.FORMAT_TXT),
-                            onSummary = {
-                                panel = Panel.NONE; barsVisible = false
-                                p?.spine?.getOrNull(curIndex)?.let { summary.open(curIndex, it.path, fileTitle.ifBlank { title }) }
-                            },
+                            onSummary = { openAi { ai.openChapter(it, fileTitle.ifBlank { title }) } },
+                            onStory = { openAi { ai.openStory(it) } },
                             onToc = { panel = Panel.NONE; tocOpen = true },
                             onSearch = { findOpen = true },
                             onAloud = { if (al.active) al.stop() else requestAloud() },
@@ -706,7 +710,7 @@ private fun ReaderBody(
             }
 
             ReaderBookmarkCorner(
-                ready = state is LoadState.Ready, showBars = showBars, panelNone = panel == Panel.NONE && summary.card == null, marked = hereMark != null,
+                ready = state is LoadState.Ready, showBars = showBars, panelNone = panel == Panel.NONE && ai.card == null, marked = hereMark != null,
                 readingChrome = readingChrome, sidePad = sidePad, onToggle = { toggleBookmark() },
             )
 
@@ -756,7 +760,7 @@ private fun ReaderBody(
                 panelBody = panelBody,
             )
 
-            ChapterSummaryCard(summary, barColor = barColor, chrome = chrome)
+            ReaderAiCard(ai, barColor = barColor, chrome = chrome)
         }
     }
 

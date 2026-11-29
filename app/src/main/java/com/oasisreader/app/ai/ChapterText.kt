@@ -29,6 +29,39 @@ object ChapterText {
             .joinToString("\n")
     }
 
+    /** The page script's own measure of "at the end of the chapter". */
+    private const val READ_ALL = 0.999f
+
+    /** A paragraph that began this far before the reader's place is cut inside rather than left out. */
+    private const val LONG_PARAGRAPH = 500
+
+    /**
+     * [text] up to the reader's place, [fraction] of the way through the chapter: it ends with the
+     * last paragraph that is wholly before the place. Inside a very long paragraph it ends after a
+     * sentence (or at a space). Nothing past the place is ever included.
+     */
+    fun upTo(text: String, fraction: Float): String {
+        if (fraction >= READ_ALL) return text
+        val at = (text.length * fraction.coerceAtLeast(0f)).toInt()
+        if (at <= 0) return ""
+        val whole = text.lastIndexOf('\n', at).coerceAtLeast(0)   // where that paragraph ends
+        val began = if (whole == 0) 0 else whole + 1
+        if (at - began <= LONG_PARAGRAPH) return text.substring(0, whole)
+        val window = text.substring(began, at)
+        val sentence = window.indexOfLast { it in SENTENCE_END }
+        val space = window.lastIndexOf(' ')
+        var end = began + when {
+            sentence >= 0 -> sentence + 1
+            space >= 0 -> space
+            else -> window.length
+        }
+        // never between the two halves of one character
+        if (text[end - 1].isHighSurrogate()) end--
+        return text.substring(0, end)
+    }
+
+    private const val SENTENCE_END = ".?!。…"
+
     /** About this many characters go in one request. */
     const val PIECE = 30_000
 
@@ -70,7 +103,7 @@ object ChapterText {
         var from = 0
         while (line.length - from > max) {
             val window = line.substring(from, from + max)
-            val sentence = window.indexOfLast { it == '.' || it == '?' || it == '!' || it == '。' || it == '…' }
+            val sentence = window.indexOfLast { it in SENTENCE_END }
             val space = window.lastIndexOf(' ')
             var end = when {
                 sentence >= max / 2 -> sentence + 1

@@ -129,7 +129,7 @@ internal fun ColumnScope.PagePanelBody(
 @Composable
 internal fun ColumnScope.NavPanelBody(
     hasBook: Boolean, aloud: Boolean, bookmarkCount: Int, finished: Boolean, canOrigin: Boolean, canAi: Boolean,
-    onSummary: () -> Unit,
+    onSummary: () -> Unit, onStory: () -> Unit,
     onToc: () -> Unit, onSearch: () -> Unit, onAloud: () -> Unit, onMarks: () -> Unit, onHighlights: () -> Unit,
     onExport: () -> Unit, onFinished: (Boolean) -> Unit, onNext: () -> Unit, onFolder: () -> Unit,
 ) {
@@ -151,10 +151,12 @@ internal fun ColumnScope.NavPanelBody(
                 "✨", "AI",
                 menu = {
                     com.oasisreader.app.ui.OgMenu(expanded = aiMenu, onDismissRequest = { aiMenu = false }) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { com.oasisreader.app.ui.Text("이 장 요약") },
-                            onClick = { aiMenu = false; onSummary() },
-                        )
+                        for ((label, open) in listOf("이 장 요약" to onSummary, "여기까지 줄거리" to onStory)) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { com.oasisreader.app.ui.Text(label) },
+                                onClick = { aiMenu = false; open() },
+                            )
+                        }
                     }
                 },
                 onClick = { aiMenu = true },
