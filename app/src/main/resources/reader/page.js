@@ -617,8 +617,49 @@
      or end, and the selection flashes there: so while a selection is changing they are out of the
      way (html.selecting), and showBar brings them back once it rests. The page gets no touch events
      from a handle, so "resting" is all it can know. */
+  /* 112: dragging upward on the phone, the selection's moving end lands for a frame or two far above
+     (the page's top): a flash. The page can not stop the web view doing that, and putting the
+     selection back would break the drag. So the book view paints the selection itself (CSS Custom
+     Highlight, the web view's own paint is clear) and holds back a move to another line until it
+     has stood for HOLD_MS (what stays beside it counts as the same): a flash is gone by then. */
+  /*sel-paint*/
+  var ownSel = !!(window.CSS && CSS.highlights && window.Highlight);
+  var HOLD_MS = 40, painted = null, waiting = null, holdTimer = 0;
+  if (ownSel) html.classList.add('ownsel');
+  function selEnds(r) {   /* where it starts and ends on screen */
+    var rs = r.getClientRects();
+    return rs.length ? { left: rs[0].left, top: rs[0].top, bottom: rs[rs.length - 1].bottom } : null;
+  }
+  function farFrom(a, b) {
+    var far = (parseFloat(getComputedStyle(content).lineHeight) || 32) * 0.5;
+    return b.left < -1 || Math.abs(a.top - b.top) > far || Math.abs(a.bottom - b.bottom) > far;
+  }
+  function dropPaint() { clearTimeout(holdTimer); holdTimer = 0; waiting = null; }
+  function paintNow(r, at) {
+    dropPaint();
+    painted = at;
+    CSS.highlights.set('sel', new Highlight(r));
+  }
+  function paintSelection() {
+    var s = window.getSelection(), r = s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0) : null;
+    /* none, the scroll view, or one wholly outside the text (the footnote popup): the web view's */
+    if (!paged || !r || !r.intersectsNode(content)) { dropPaint(); painted = null; CSS.highlights.delete('sel'); return; }
+    var at = selEnds(r), copy = r.cloneRange();
+    if (!at) return;
+    if (painted && (!content.contains(r.commonAncestorContainer) || farFrom(painted, at))) {
+      var same = waiting && !farFrom(waiting.at, at);
+      waiting = { r: copy, at: at };
+      if (!same) {
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(function () { holdTimer = 0; if (waiting) paintNow(waiting.r, waiting.at); }, HOLD_MS);
+      }
+    } else paintNow(copy, at);
+  }
+  /*sel-paint end*/
+
   var selTimer = null;
   document.addEventListener('selectionchange', function () {
+    if (ownSel) paintSelection();
     var s = window.getSelection();
     document.documentElement.classList.toggle('selecting', !!s && !s.isCollapsed);
     clearTimeout(selTimer);

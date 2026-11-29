@@ -75,6 +75,10 @@ html:not(.paged) #rhead::after {
   background: linear-gradient(to bottom, var(--bg), transparent);
 }
 
+/* 112: the book view paints the selection itself (page.js) */
+html.paged.ownsel #content::selection, html.paged.ownsel #content ::selection { background: transparent; }
+::highlight(sel) { background-color: rgba(76, 138, 214, .45); }
+
 /* highlight palette shown over a text selection */
 /* 112: out of the way (and of the drag's point) while the selection is changing */
 html.selecting #hlbar, html.selecting #hlstrip { visibility: hidden; }
