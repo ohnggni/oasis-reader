@@ -153,6 +153,15 @@ fun MetaCatalogScreen(
     var askSeries by askSeriesState
     MetaAskSeriesDialog(askSeriesState, actions)
 
+    // 113: a keyword in a volume's details — the catalog, searched for volumes with that word
+    fun searchTag(tag: String) {
+        openSeries = null
+        query = tag
+        activeQuery = tag
+        searchBooksState.value = true
+        keyboard?.hide(); focus.clearFocus()
+    }
+
     // ── series detail ─────────────────────────────────────────────
     openSeries?.let { s -> Box(Modifier.fillMaxSize()) {
         SeriesDetail(
@@ -163,7 +172,7 @@ fun MetaCatalogScreen(
             onDownloadAll = { list -> askSeries = Triple(s.seriesName, list, null) },
             onDownloadRange = { list, range -> askSeries = Triple(s.seriesName, list, range) },
         )
-        MetaBookOverlay(openBookState, api, opds, ownedSet, pinnedSet, progress, libNames, actions)
+        MetaBookOverlay(openBookState, api, opds, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)
     }
         return
     }
@@ -201,6 +210,6 @@ fun MetaCatalogScreen(
             onMore = { scope.launch { loader.loadPage(page + 1) } },
         )
     }
-    MetaBookOverlay(openBookState, api, opds, ownedSet, pinnedSet, progress, libNames, actions)
+    MetaBookOverlay(openBookState, api, opds, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)
     }
 }

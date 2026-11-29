@@ -193,7 +193,7 @@ internal fun MetaAskSeriesDialog(askSeriesState: MutableState<Triple<String, Lis
 @Composable
 internal fun MetaBookOverlay(
     openBookState: MutableState<MetaBook?>, api: MetaApi, opds: OpdsClient, ownedSet: Set<String>, pinnedSet: Set<String>,
-    progress: Map<String, Float>, libNames: Map<Int, String>, actions: MetaShelfActions,
+    progress: Map<String, Float>, libNames: Map<Int, String>, actions: MetaShelfActions, onTag: (String) -> Unit,
 ) {
     var openBook by openBookState
     openBook?.let { b ->
@@ -204,6 +204,7 @@ internal fun MetaBookOverlay(
             onBack = { openBook = null },
             onRead = { actions.readNow(b) },
             onKeep = { actions.keep(b) },
+            onTag = { openBook = null; onTag(it) },
         )
     }
 }

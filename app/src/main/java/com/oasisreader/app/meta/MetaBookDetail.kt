@@ -1,11 +1,15 @@
 package com.oasisreader.app.meta
 
+import com.oasisreader.app.data.BookAbout
 import com.oasisreader.app.data.MetaBook
 import com.oasisreader.app.data.MetaApi
 import com.oasisreader.app.ui.EmojiText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,11 +43,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.oasisreader.app.data.OpdsClient
+import com.oasisreader.app.ui.OgChip
 import com.oasisreader.app.ui.TopBar
 
-/** One volume's details: big cover, everything oasis-meta knows, and the download / read button. */
+/**
+ * One volume's details: big cover, everything the meta API knows, and the download / read button.
+ * [onTag]: a keyword was pressed.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookDetail(
     b: MetaBook,
@@ -56,8 +66,21 @@ internal fun BookDetail(
     onBack: () -> Unit,
     onRead: () -> Unit,
     onKeep: () -> Unit,
+    onTag: (String) -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    // /books/{id}, asked once: the synopsis and what only some servers know (113)
+    var detail by remember(b.id) { mutableStateOf<MetaBook?>(null) }
+    var loading by remember(b.id) { mutableStateOf(true) }
+    LaunchedEffect(b.id) {
+        detail = runCatching { api.book(b.id) }.getOrNull()
+        loading = false
+    }
+    val known = detail ?: b   // the list's own values until the details are here
+    val about = known.about
+    val badges = known.badges.orEmpty().filter { it.isNotBlank() }
+    // "종이책 쪽수" needs a wider column; without it the lines stay as they were
+    val labels = if (about.paperPages != null) 96.dp else 76.dp
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             // swallow touches so the list underneath can't be tapped through
@@ -74,6 +97,10 @@ internal fun BookDetail(
             b.seriesName?.let {
                 Spacer(Modifier.height(4.dp))
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
+            if (badges.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(badges.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(20.dp))
             when {
@@ -98,25 +125,41 @@ internal fun BookDetail(
                 else -> Text("${b.fileFormat?.uppercase() ?: "이"} 형식은 아직 읽을 수 없습니다", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(24.dp))
-            Summary(api, b.id)
+            if (loading) Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+                Summary(b.id, BookAbout.summaryWithout(detail?.summary, about.description), detail?.summaryTrust == "suspect")
+                Description(b.id, about.description)
+            }
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(8.dp))
-            InfoLine("저자", b.author?.ifBlank { null }?.let { "$it  (서버 데이터라 틀릴 수 있습니다)" })
-            InfoLine("📁 위치", listOfNotNull(library, b.seriesName).joinToString(" › ").ifBlank { null })
-            InfoLine("형식", b.fileFormat?.uppercase())
-            InfoLine("용량", mb(b.fileSize))
-            InfoLine("쪽수", b.pageCount?.let { "${it}쪽" })
-            InfoLine("올라온 날", metaDate(b.fileMtime))
-            InfoLine("파일명", b.fileName)
+            InfoLine("저자", b.author?.ifBlank { null }?.let { "$it  (서버 데이터라 틀릴 수 있습니다)" }, labels)
+            InfoLine("출판사", about.publisher, labels)
+            InfoLine("출간일", about.publishedDate, labels)
+            InfoLine("종이책 쪽수", about.paperPages?.let { "${it}쪽" }, labels)
+            InfoLine("ISBN", about.isbn, labels)
+            InfoLine("분류", about.categories.joinToString(" · "), labels)
+            InfoLine("📁 위치", listOfNotNull(library, b.seriesName).joinToString(" › ").ifBlank { null }, labels)
+            InfoLine("형식", b.fileFormat?.uppercase(), labels)
+            InfoLine("용량", mb(b.fileSize), labels)
+            InfoLine("쪽수", b.pageCount?.let { "${it}쪽" }, labels)
+            InfoLine("올라온 날", metaDate(b.fileMtime), labels)
+            InfoLine("파일명", b.fileName, labels)
+            if (about.tags.isNotEmpty()) FlowRow(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                about.tags.forEach { tag -> OgChip(selected = false, onClick = { onTag(tag) }, label = { Text(tag) }) }
+            }
         }
     }
 }
 
 @Composable
-private fun InfoLine(label: String, value: String?) {
+private fun InfoLine(label: String, value: String?, labelWidth: Dp) {
     if (value.isNullOrBlank()) return
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(76.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(labelWidth))
         Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
@@ -126,55 +169,57 @@ private fun InfoLine(label: String, value: String?) {
  * candidate, often another book) stays folded behind a warning; none -> nothing at all.
  */
 @Composable
-private fun Summary(api: MetaApi, id: Long) {
-    var state by remember(id) { mutableStateOf<MetaBook?>(null) }
-    var loading by remember(id) { mutableStateOf(true) }
-    LaunchedEffect(id) {
-        state = runCatching { api.book(id) }.getOrNull()
-        loading = false
-    }
-    val text = state?.summary?.trim()?.ifBlank { null }
-    when {
-        loading -> Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        }
-        text == null -> Unit
-        else -> {
-            val suspect = state?.summaryTrust == "suspect"
-            var open by remember(id) { mutableStateOf(!suspect) }
-            var expanded by remember(id) { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-                Text("줄거리", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(8.dp))
-                if (!open) {
-                    Text(
-                        "⚠️ 다른 책 소개가 잘못 들어갔을 수 있습니다",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = { open = true }, contentPadding = PaddingValues(0.dp)) { Text("그래도 보기") }
-                } else {
-                    if (suspect) {
-                        Text(
-                            "⚠️ 다른 책 소개일 수 있습니다",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    val long = text.length > 400
-                    Text(
-                        text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (long && !expanded) 10 else Int.MAX_VALUE,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable(enabled = long) { expanded = !expanded },
-                    )
-                    if (long) TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
-                        Text(if (expanded) "접기" else "더 보기")
-                    }
-                }
+private fun Summary(id: Long, text: String?, suspect: Boolean) {
+    if (text == null) return
+    var open by remember(id) { mutableStateOf(!suspect) }
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+        Text("줄거리", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        if (!open) {
+            Text(
+                "⚠️ 다른 책 소개가 잘못 들어갔을 수 있습니다",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = { open = true }, contentPadding = PaddingValues(0.dp)) { Text("그래도 보기") }
+        } else {
+            if (suspect) {
+                Text(
+                    "⚠️ 다른 책 소개일 수 있습니다",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
             }
+            FoldingText(id, text)
         }
+    }
+}
+
+/** 113: 책 소개, the longer text some servers send beside the synopsis. */
+@Composable
+private fun Description(id: Long, text: String?) {
+    if (text == null) return
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+        Text("책 소개", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        FoldingText(id, text)
+    }
+}
+
+/** Over 400 letters: ten lines and 더 보기. */
+@Composable
+private fun FoldingText(id: Long, text: String) {
+    var expanded by remember(id) { mutableStateOf(false) }
+    val long = text.length > 400
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = if (long && !expanded) 10 else Int.MAX_VALUE,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clickable(enabled = long) { expanded = !expanded },
+    )
+    if (long) TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+        Text(if (expanded) "접기" else "더 보기")
     }
 }
