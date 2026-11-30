@@ -120,7 +120,7 @@ internal fun OpdsFeedBody(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("항목이 없습니다", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else if (grid && entries.any { it.isBook }) {
+            } else if (grid && entries.any { it.isBook || it.thumb != null }) {   // 117: folders with pictures too
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                     columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(112.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),

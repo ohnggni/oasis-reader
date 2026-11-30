@@ -6,11 +6,14 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import com.oasisreader.app.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -89,11 +92,40 @@ fun BookCover(file: File?, title: String, modifier: Modifier = Modifier) {
 /** Cover that has to be fetched (OPDS thumbnail). */
 @Composable
 fun RemoteCover(url: String?, title: String, load: suspend (String) -> ByteArray, modifier: Modifier = Modifier) {
-    val bmp by produceState(url?.let { CoverCache.mem.get(it) }, url) {
-        if (url == null || value != null) return@produceState
-        value = withContext(Dispatchers.IO) { DiskCovers.load(url, load) }?.let { Cover(it, true) }?.also { CoverCache.mem.put(url, it) }
+    CoverFrame(remoteBitmap(url, load), title, modifier)
+}
+
+/**
+ * 117: a folder's or series' own picture, with a small 📁 in its corner so it is not taken for a
+ * book; [none] while there is no picture (none given, on its way, or it could not be had).
+ */
+@Composable
+internal fun FolderCover(
+    url: String?, title: String, load: suspend (String) -> ByteArray, modifier: Modifier, none: @Composable () -> Unit,
+) {
+    val bmp = remoteBitmap(url, load) ?: return none()
+    Box(modifier) {
+        CoverFrame(bmp, title, Modifier.fillMaxSize())
+        EmojiText(
+            "📁", fontSize = 11.sp,
+            modifier = Modifier.align(Alignment.BottomStart).padding(2.dp)
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 2.dp),
+        )
     }
-    CoverFrame(bmp?.bmp, title, modifier)
+}
+
+/** The picture at [url], from memory or disk if it was fetched before; null until then, or if it cannot be had. */
+@Composable
+private fun remoteBitmap(url: String?, load: suspend (String) -> ByteArray): Bitmap? {
+    // keyed: a list gives this place to another entry, which must not keep the picture before it
+    val cover by key(url) {
+        produceState(url?.let { CoverCache.mem.get(it) }, url) {
+            if (url == null || value != null) return@produceState
+            value = withContext(Dispatchers.IO) { DiskCovers.load(url, load) }?.let { Cover(it, true) }?.also { CoverCache.mem.put(url, it) }
+        }
+    }
+    return cover?.bmp
 }
 
 /**

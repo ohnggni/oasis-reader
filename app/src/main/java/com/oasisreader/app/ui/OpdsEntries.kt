@@ -45,8 +45,11 @@ internal fun EntryRow(
         if (entry.isBook) {
             RemoteCover(entry.thumb, entry.title, load = { client.bytes(it) }, modifier = Modifier.width(44.dp).height(64.dp))
         } else {
-            Box(Modifier.width(44.dp).height(44.dp), contentAlignment = Alignment.Center) {
-                EmojiText("📁", style = MaterialTheme.typography.titleLarge)
+            FolderCover(entry.thumb, entry.title, load = { client.bytes(it) }, modifier = Modifier.width(44.dp).height(64.dp)) {
+                // with a picture on its way (or failed) the cover's place is kept, so rows do not jump
+                Box(Modifier.width(44.dp).height(if (entry.thumb == null) 44.dp else 64.dp), contentAlignment = Alignment.Center) {
+                    EmojiText("📁", style = MaterialTheme.typography.titleLarge)
+                }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -82,15 +85,16 @@ internal fun EntryTile(
 ) {
     Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Box {
+            val cover = Modifier.fillMaxWidth().aspectRatio(0.68f)
             if (entry.isBook) {
-                RemoteCover(entry.thumb, entry.title, load = { client.bytes(it) },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(0.68f))
+                RemoteCover(entry.thumb, entry.title, load = { client.bytes(it) }, modifier = cover)
             } else {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(0.68f)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)),
-                    contentAlignment = Alignment.Center,
-                ) { EmojiText("📁", style = MaterialTheme.typography.displaySmall) }
+                FolderCover(entry.thumb, entry.title, load = { client.bytes(it) }, modifier = cover) {
+                    Box(
+                        cover.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) { EmojiText("📁", style = MaterialTheme.typography.displaySmall) }
+                }
             }
             if (entry.isBook) {
                 Box(
