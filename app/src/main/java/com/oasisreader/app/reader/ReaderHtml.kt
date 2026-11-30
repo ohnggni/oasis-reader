@@ -35,6 +35,7 @@ data class ReaderConfig(
     val hasNext: Boolean = false,
     val liftHeads: Boolean = true,   // 94: short lines smaller than the text at the text's size
     val tr: Map<String, String>? = null,   // 110: translated page — original paragraph → translation
+    val pair: Boolean = false,             // 116: 대역 — [tr] goes under the originals instead of replacing them
 )
 
 /**

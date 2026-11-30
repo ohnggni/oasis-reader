@@ -30,6 +30,15 @@ html.dark #content * { background-image: none !important; }
 #content mark.find { color: inherit !important; border-radius: 2px; padding: 0 1px; }
 @keyframes hlflash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px var(--accent); } }
 #content .brk { word-break: break-all !important; }
+/* 116 대역: the translation under its paragraph — paler, a thin grey line before it (the same grey
+   on every page colour; E-INK's muted is black, so there the line tells them apart) */
+#content .og-tr {
+  color: var(--muted) !important;
+  border-style: solid !important; border-color: rgba(128, 128, 128, .7) !important; border-width: 0 0 0 2px !important;
+  padding-left: .7em !important; text-indent: 0 !important;
+}
+/* a list item's translation is not another item: no number or mark of its own */
+#content li.og-tr { display: block !important; }
 /* text weight: thicken glyph outlines, so single-weight fonts (e.g. Gowun Dodum) work too */
 html[data-w="1"] #content { -webkit-text-stroke: 0.02em currentColor; }
 html[data-w="2"] #content { -webkit-text-stroke: 0.034em currentColor; }

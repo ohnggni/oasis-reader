@@ -14,6 +14,21 @@
   var noop = function () {};
   /* 110: this page is shown translated */
   var TR = !!CFG.tr;
+  /* 116 대역: each translation is put under its paragraph (.og-tr). Whatever counts or reads the
+     book's words (highlights, search, read aloud) leaves those out, so places are the original's. */
+  var TRP = TR && !!CFG.pair;
+  function inTr(n) {
+    if (!TRP) return false;
+    var el = n.nodeType === 1 ? n : n.parentNode;
+    return !!(el && el.closest && el.closest('.og-tr'));
+  }
+  /* a range's text, as in its text nodes, without the translations */
+  function origString(r) {
+    if (!TRP) return r.toString();
+    var f = r.cloneContents();
+    f.querySelectorAll('.og-tr').forEach(function (x) { x.remove(); });
+    return f.textContent;
+  }
   var bridge = window.Oasis || { page: noop, progress: noop, tap: noop, addHighlight: noop, tapHighlight: noop, openImage: noop, edge: noop, link: noop, turn: noop, lookup: noop };
   var dark = html.classList.contains('dark');
 
@@ -198,7 +213,7 @@
     var nodes = [], full = '';
     var w = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null);
     var n;
-    while ((n = w.nextNode())) { nodes.push({ node: n, start: full.length }); full += n.nodeValue; }
+    while ((n = w.nextNode())) { if (inTr(n)) continue; nodes.push({ node: n, start: full.length }); full += n.nodeValue; }
     return { nodes: nodes, full: full };
   }
 
@@ -306,7 +321,7 @@
       keepOnPage();
       var s = currentSelection() || noteSelection();
       if (!s) return;
-      var t = s.text.trim();
+      var t = (inTr(s.range.commonAncestorContainer) ? s.text : origSelection(s.range, s.text)).trim();
       window.getSelection().removeAllRanges();
       bar.style.display = 'none';
       if (bridge.lookup) bridge.lookup(t);
@@ -385,6 +400,30 @@
     return { range: r, text: text };
   }
 
+  /* 116: the selected text without the translations: each stretch of original between them as the
+     web view gives a selection's text (line breaks between paragraphs). It moves the selection to
+     do that: the caller lets the selection go. */
+  function origSelection(r, text) {
+    if (!TRP) return text;
+    var trs = [].filter.call(content.querySelectorAll('.og-tr'), function (x) { return r.intersectsNode(x); });
+    if (!trs.length) return text;
+    var sel = window.getSelection(), whole = r.cloneRange(), out = '', gap = '';
+    for (var i = 0; i <= trs.length; i++) {
+      var part = document.createRange();   /* an end set before the start leaves it empty */
+      if (i === 0) part.setStart(whole.startContainer, whole.startOffset); else part.setStartAfter(trs[i - 1]);
+      if (i === trs.length) part.setEnd(whole.endContainer, whole.endOffset); else part.setEndBefore(trs[i]);
+      if (part.collapsed) continue;
+      sel.removeAllRanges(); sel.addRange(part);
+      var s = sel.toString().trim();
+      if (!s) continue;
+      out += gap + s;
+      /* the web view leaves an empty line after a paragraph or a heading, else a line break */
+      gap = i < trs.length && /^(P|H[1-6])$/.test(trs[i].tagName) ? '\n\n' : '\n';
+    }
+    sel.removeAllRanges();
+    return out;
+  }
+
   /* a selection inside the footnote popup (no highlight there: the note lives elsewhere in the book) */
   function noteSelection() {
     if (!popOpen()) return null;
@@ -456,15 +495,17 @@
     var note = s ? null : noteSelection();
     if (!s && !note) { bar.style.display = 'none'; if (hlStart) refreshStrip(); return; }
     if (note) s = note;
-    var ending = !note && !!hlStart;
-    /* 110: a translated page has no highlights (they are kept on the original's words) */
-    for (var ci = 0; ci < colorBtns.length; ci++) colorBtns[ci].style.display = (note || TR) ? 'none' : '';
+    /* 110: a translated page has no highlights (they are kept on the original's words);
+       116: on a 대역 page only the translations are like that */
+    var ro = TR && !note && (!TRP || inTr(s.range.commonAncestorContainer));
+    var ending = !note && !ro && !!hlStart;
+    for (var ci = 0; ci < colorBtns.length; ci++) colorBtns[ci].style.display = (note || ro) ? 'none' : '';
     fromLbl.style.display = ending ? '' : 'none';
     cancelBtn.style.display = ending ? '' : 'none';
     lookBtn.style.display = ending ? 'none' : '';
-    startBtn.style.display = (note || ending || TR) ? 'none' : '';
+    startBtn.style.display = (note || ending || ro) ? 'none' : '';
     allBtn.style.display = (note || ending) ? 'none' : '';
-    copyBtn.style.display = (note || TR) ? '' : 'none';
+    copyBtn.style.display = (note || ro) ? '' : 'none';
     openBtn.style.display = note && looseUrl(note.text) ? '' : 'none';
     if (ending) { fromLbl.textContent = startLabel() + '부터'; setStrip(false); }
     /* away from the end that is being moved (112: a drag that meets the bar flashes). A selection
@@ -488,7 +529,7 @@
     keepOnPage();
     var s = currentSelection();
     if (!s) return;
-    var range = s.range, text = s.text, from = -1, to = -1;
+    var range = s.range, text, from = -1, to = -1;
     if (hlStart) {
       /* from the kept start to this selection (or from this selection to the kept one, if it is earlier) */
       range = document.createRange();
@@ -501,13 +542,13 @@
       }
       if (range.compareBoundaryPoints(Range.END_TO_END, s.range) < 0) range.setEnd(s.range.endContainer, s.range.endOffset);
       if (range.compareBoundaryPoints(Range.END_TO_END, hlStart.end) < 0) range.setEnd(hlStart.end.startContainer, hlStart.end.startOffset);
-      text = range.toString();
+      text = origString(range);
       from = hlStart.page; to = selPage(s.range);
-    }
+    } else text = origSelection(range, s.text);
     var pre = document.createRange();
     pre.setStart(content, 0);
     pre.setEnd(range.endContainer, range.endOffset);
-    var anchor = pre.toString().slice(-50);
+    var anchor = origString(pre).slice(-50);
     var id = String(Date.now());
     if (text.trim().length < 2) return;
     var h = { id: id, text: text.trim(), color: color, anchor: anchor };
@@ -551,7 +592,7 @@
     var after = document.createRange();
     after.setStart(s.range.startContainer, s.range.startOffset);
     after.setEnd(content, content.childNodes.length);
-    var snip = after.toString().replace(/\s+/g, ' ').trim();
+    var snip = origString(after).replace(/\s+/g, ' ').trim();
     hlStart = { start: a, end: b, page: selPage(s.range), snippet: snip.length > 14 ? snip.slice(0, 14) + '…' : snip };
     window.getSelection().removeAllRanges();
     bar.style.display = 'none';
@@ -845,6 +886,7 @@
       var par = n.parentNode;
       if (!par || !par.closest) continue;
       if (par.closest('rt, rp, script, style, noscript')) continue;
+      if (inTr(par)) continue;         /* 116: only the original is read */
       if (ttsSkip(par)) continue;      /* note numbers */
       if (!visible(par)) continue;
       var blk = par.closest(TTS_BLOCK) || content;
@@ -1164,6 +1206,15 @@
     notes.forEach(function (a) { if (!a.__placed) b.appendChild(a); });
     pics.forEach(function (p) { if (!p.before) b.appendChild(p.el); });
   }
+  /* 116 대역: the translation under [b], as the same kind of block (the book's look for it), without
+     its id; pictures and note links stay in the original, a note's number is plain text here */
+  function trUnder(b, t) {
+    var c = b.cloneNode(false);
+    c.removeAttribute('id');
+    c.classList.add('og-tr');
+    c.textContent = t;
+    b.parentNode.insertBefore(c, b.nextSibling);
+  }
   function isNoteRef(a) {
     if (/noteref/.test(typeOf(a))) return true;
     var href = a.getAttribute('href') || '';
@@ -1388,7 +1439,8 @@
      are matched as ChapterTranslator.key matches them (trKey), so this must stay the same rule.
      Pictures stay where they were (before or after the words); a note number goes back where its
      number is in the translation, or at the end. Blocks not found are told to the app, which
-     leaves out those already in the book's language and translates the rest. */
+     leaves out those already in the book's language and translates the rest.
+     116 대역: the block stays as it is and the translation goes under it. */
   (function translatePage() {
     if (!TR) return;
     var leaf = TTS_BLOCK, missing = [], bs = content.querySelectorAll(leaf);
@@ -1399,7 +1451,7 @@
       if (!k) continue;
       var t = CFG.tr[k];
       if (t == null) { if (/\p{L}/u.test(k) && missing.length < 300) missing.push(k); continue; }
-      trPut(b, t);
+      if (TRP) trUnder(b, t); else trPut(b, t);
     }
     if (missing.length && bridge.trMissing) bridge.trMissing(JSON.stringify(missing));
   })();
