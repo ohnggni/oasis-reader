@@ -72,7 +72,7 @@ internal class ReaderTranslate(
         }
     }
 
-    fun setAhead(value: Boolean) {
+    fun changeAhead(value: Boolean) {
         ahead = value
         AiPrefs.of(app).edit().putBoolean(AHEAD, value).apply()
     }

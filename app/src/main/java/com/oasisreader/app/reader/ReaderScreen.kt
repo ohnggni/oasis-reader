@@ -712,7 +712,7 @@ private fun ReaderBody(
                             onStory = { openAi { ai.openStory(it) } },
                             onAsk = { openAi { ai.openAsk(it) } },
                             translating = trans.on, ahead = trans.ahead,
-                            onAhead = { trans.setAhead(!trans.ahead) },
+                            onAhead = { trans.changeAhead(!trans.ahead) },
                             onAgain = { panel = Panel.NONE; p?.let { trans.again(it.spine.map { s -> s.path }, curIndex) } },
                             onTranslate = {
                                 panel = Panel.NONE
