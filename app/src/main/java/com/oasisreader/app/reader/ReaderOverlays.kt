@@ -101,3 +101,18 @@ internal fun BoxScope.ReaderPageLabel(
         )
     }
 }
+
+/** 110: "번역 중 40%" while the chapter on screen is being translated: small, out of the text's way. */
+@Composable
+internal fun BoxScope.ReaderTranslatePill(status: String?, showBars: Boolean) {
+    val s = status ?: return
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f),
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+            .padding(bottom = if (showBars) 104.dp else 12.dp),
+    ) {
+        Text(s, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}

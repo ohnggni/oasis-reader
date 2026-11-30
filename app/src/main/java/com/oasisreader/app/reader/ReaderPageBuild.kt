@@ -21,11 +21,13 @@ internal class PageInputs(
 /** The page for chapter [t]: its file, the highlights in it and the reader's settings, as one html string. */
 internal suspend fun buildChapterPage(
     store: BookStore, db: AppDatabase, fonts: FontManager, prefs: ReaderPrefs, bookId: String,
-    p: EpubPackage, t: Target, fontHref: (FontOption) -> String?, inputs: () -> PageInputs,
+    p: EpubPackage, t: Target, fontHref: (FontOption) -> String?,
+    tr: Map<String, String>? = null,   // 110: shown translated (no highlights: they are on the original's words)
+    inputs: () -> PageInputs,
 ): LoadState.Ready {
     val item = p.spine[t.index]
     val doc = withContext(Dispatchers.IO) { ChapterLoader.load(store, bookId, item.path) }
-    val hls = db.highlights().forChapter(bookId, t.index).map {
+    val hls = if (tr != null) emptyList() else db.highlights().forChapter(bookId, t.index).map {
         PageHighlight(it.id, it.text, it.color, it.anchor)
     }
     val font = prefs.font.takeIf { fonts.isReady(it) } ?: FontManager.byId(null)
@@ -53,11 +55,12 @@ internal suspend fun buildChapterPage(
             weight = i.weight,
             colors = ReaderHtml.COLORS,
             docUrl = doc.url,
-            head = chapterTitleFor(p, t.index).ifBlank { i.bookTitle },
+            head = chapterTitleFor(p, t.index).ifBlank { i.bookTitle }.let { if (tr != null) "$it · 번역" else it },
             headShow = i.headShow,
             hasPrev = t.index > 0,
             hasNext = t.index < p.spine.size - 1,
             liftHeads = i.liftHeads,
+            tr = tr,
         ),
         fontCssHref = fontHref(font),
         publisherStyle = i.publisherStyle,

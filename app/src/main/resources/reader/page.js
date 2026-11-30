@@ -12,6 +12,8 @@
   var page = 0, total = 1, cols = 1;
   var padTop = CFG.padTop, padBottom = CFG.padBottom;
   var noop = function () {};
+  /* 110: this page is shown translated */
+  var TR = !!CFG.tr;
   var bridge = window.Oasis || { page: noop, progress: noop, tap: noop, addHighlight: noop, tapHighlight: noop, openImage: noop, edge: noop, link: noop, turn: noop, lookup: noop };
   var dark = html.classList.contains('dark');
 
@@ -455,13 +457,14 @@
     if (!s && !note) { bar.style.display = 'none'; if (hlStart) refreshStrip(); return; }
     if (note) s = note;
     var ending = !note && !!hlStart;
-    for (var ci = 0; ci < colorBtns.length; ci++) colorBtns[ci].style.display = note ? 'none' : '';
+    /* 110: a translated page has no highlights (they are kept on the original's words) */
+    for (var ci = 0; ci < colorBtns.length; ci++) colorBtns[ci].style.display = (note || TR) ? 'none' : '';
     fromLbl.style.display = ending ? '' : 'none';
     cancelBtn.style.display = ending ? '' : 'none';
     lookBtn.style.display = ending ? 'none' : '';
-    startBtn.style.display = (note || ending) ? 'none' : '';
+    startBtn.style.display = (note || ending || TR) ? 'none' : '';
     allBtn.style.display = (note || ending) ? 'none' : '';
-    copyBtn.style.display = note ? '' : 'none';
+    copyBtn.style.display = (note || TR) ? '' : 'none';
     openBtn.style.display = note && looseUrl(note.text) ? '' : 'none';
     if (ending) { fromLbl.textContent = startLabel() + '부터'; setStrip(false); }
     /* away from the end that is being moved (112: a drag that meets the bar flashes). A selection
@@ -1118,6 +1121,59 @@
     e.preventDefault(); var h = popHref; closePop(); if (h) followLink(h);
   });
   function typeOf(el) { return ((el.getAttribute('epub:type') || '') + ' ' + (el.getAttribute('role') || '')).toLowerCase(); }
+  /* 110: the paragraph's words for matching: a line break counts as a space */
+  function trText(b) {
+    var out = '', w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null), n;
+    while ((n = w.nextNode())) {
+      if (n.nodeType === 3) out += n.nodeValue;
+      else if (n.nodeName === 'BR') out += ' ';
+    }
+    return out;
+  }
+  function trKey(t) {
+    return (t || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/[\s\u00A0\u3000]+/g, ' ').trim();
+  }
+  function trNeeds(t) {
+    var letters = 0, ko = 0;
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charAt(i);
+      if (!/\p{L}/u.test(c)) continue;
+      letters++;
+      if (/[\uAC00-\uD7A3\u3131-\u318E]/.test(c)) ko++;
+    }
+    return letters > 0 && ko * 2 < letters;
+  }
+  function trPut(b, t) {
+    var pics = [], notes = [], seenText = false;
+    var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null), n;
+    while ((n = w.nextNode())) {
+      if (n.nodeType === 3) { if (n.nodeValue.trim()) seenText = true; continue; }
+      if (/^(IMG|SVG|IMAGE|VIDEO|svg)$/.test(n.nodeName)) pics.push({ el: n, before: !seenText });
+      else if (n.nodeName === 'A' && isNoteRef(n)) notes.push(n);
+    }
+    pics = pics.filter(function (p) { return !pics.some(function (q) { return q !== p && q.el.contains(p.el); }); });
+    pics.forEach(function (p) { if (p.el.parentNode) p.el.parentNode.removeChild(p.el); });
+    notes.forEach(function (a) { if (a.parentNode) a.parentNode.removeChild(a); });
+    while (b.firstChild) b.removeChild(b.firstChild);
+    pics.forEach(function (p) { if (p.before) b.appendChild(p.el); });
+    var at = 0;
+    notes.forEach(function (a) {
+      var mark = trKey(a.textContent), hit = -1;
+      if (mark && !/\p{L}/u.test(mark)) {
+        var esc = mark.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        var m = new RegExp('(?<![0-9])' + esc + '(?![0-9])').exec(t.slice(at));
+        if (m) hit = at + m.index;
+      }
+      if (hit < 0) return;
+      b.appendChild(document.createTextNode(t.slice(at, hit)));
+      b.appendChild(a);
+      at = hit + mark.length;
+      a.__placed = true;
+    });
+    b.appendChild(document.createTextNode(t.slice(at)));
+    notes.forEach(function (a) { if (!a.__placed) b.appendChild(a); });
+    pics.forEach(function (p) { if (!p.before) b.appendChild(p.el); });
+  }
   function isNoteRef(a) {
     if (/noteref/.test(typeOf(a))) return true;
     var href = a.getAttribute('href') || '';
@@ -1337,6 +1393,26 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { layout(f); }, 120);
   });
+
+  /* 110 번역해서 읽기: each leaf block whose words are in CFG.tr gets the translation. The words
+     are matched as ChapterTranslator.key matches them (trKey), so this must stay the same rule.
+     Pictures stay where they were (before or after the words); a note number goes back where its
+     number is in the translation, or at the end. Blocks not found are told to the app, which
+     translates them for the next opening. */
+  (function translatePage() {
+    if (!TR) return;
+    var leaf = TTS_BLOCK, missing = [], bs = content.querySelectorAll(leaf);
+    for (var i = 0; i < bs.length; i++) {
+      var b = bs[i];
+      if (b.querySelector(leaf) || b.closest('pre, svg, table')) continue;
+      var k = trKey(trText(b));
+      if (!k) continue;
+      var t = CFG.tr[k];
+      if (t == null) { if (trNeeds(k) && missing.length < 300) missing.push(k); continue; }
+      trPut(b, t);
+    }
+    if (missing.length && bridge.trMissing) bridge.trMissing(JSON.stringify(missing));
+  })();
 
   /* long unbroken tokens (URLs, emails) may break anywhere; otherwise justify
      stretches the previous line into a big gap */

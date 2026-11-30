@@ -220,13 +220,23 @@ private fun ReaderBody(
 
     fun fontHref(f: FontOption) = if (f.googleFamily != null) "https://$ASSET_HOST${fonts.cssPath(f)}" else null
 
+    // 110 번역해서 읽기
+    val trans = remember(bookId) { ReaderTranslate(app, store, bookId, scope) }
+
     // ── build the page for the current target ──
     LaunchedEffect(target) {
         val t = target ?: return@LaunchedEffect
         val p = pkg ?: return@LaunchedEffect
+        val paths = p.spine.map { it.path }
+        // a search hit or a highlight is found in the original's words
+        if (trans.on && (t.find != null || t.focus != null)) {
+            trans.set(false)
+            com.oasisreader.app.ui.Notice.show(context, "원문으로 바꿨습니다")
+        }
         state = LoadState.Loading
         state = try {
-            val ready = buildChapterPage(store, db, fonts, prefs, bookId, p, t, fontHref = ::fontHref) {
+            val tr = trans.forPage(paths, t.index)
+            val ready = buildChapterPage(store, db, fonts, prefs, bookId, p, t, fontHref = ::fontHref, tr = tr) {
                 PageInputs(
                     paged = viewMode() == ReaderMode.PAGE, fontPx = fontPx, lineHeight = lineHeight,
                     padTop = padTop, padBottom = padBottom, padLeft = padLeft, padRight = padRight,
@@ -238,6 +248,7 @@ private fun ReaderBody(
             curIndex = t.index
             pageLabel = ""
             pageCovered = false
+            trans.opened(paths, t.index) { target = Target(curIndex, curFraction) }
             ready
         } catch (e: Exception) {
             LoadState.Failed("이 장을 여는 중 문제가 생겼습니다: ${e.message}")
@@ -427,6 +438,13 @@ private fun ReaderBody(
     // whether a key is saved: asked again each time ☰ opens
     val aiOn = remember(panel == Panel.NAV) { panel == Panel.NAV && com.oasisreader.app.ai.AiPrefs.active(app) != null }
 
+    // 110: the first time it is turned on, what it does and costs
+    var trAsk by remember { mutableStateOf(false) }
+    if (trAsk) TranslateFirstDialog(
+        onYes = { trAsk = false; trans.set(true); reloadHere() },
+        onNo = { trAsk = false },
+    )
+
     var exportOpen by remember { mutableStateOf(false) }
     if (exportOpen) com.oasisreader.app.ui.HighlightExportDialog(bookId) { exportOpen = false }
 
@@ -559,6 +577,7 @@ private fun ReaderBody(
                         onReady = { syncView(); al.onReady { requestAloud() } },   // a chapter opened while reading aloud
                         onCover = { on -> pageCovered = on },
                         onCopy = { t -> copyToClipboard(context, t) },
+                        onTrMissing = { json -> trans.leftOver(curIndex, json) { reloadHere() } },
                         onDrag = { phase, x, y, extra ->
                             pt.drag(phase, x, y, extra, webView, densityF, { fwd, ty, then -> captureTurn(fwd, ty, interactive = true, then) }, ::commitTurn)
                             lastActive = System.currentTimeMillis()
@@ -668,6 +687,15 @@ private fun ReaderBody(
                             onSummary = { openAi { ai.openChapter(it, fileTitle.ifBlank { title }) } },
                             onStory = { openAi { ai.openStory(it) } },
                             onAsk = { openAi { ai.openAsk(it) } },
+                            translating = trans.on,
+                            onTranslate = {
+                                panel = Panel.NONE
+                                when {
+                                    trans.on -> { trans.set(false); reloadHere() }
+                                    !trans.seen() -> trAsk = true
+                                    else -> { trans.set(true); reloadHere() }
+                                }
+                            },
                             onToc = { panel = Panel.NONE; tocOpen = true },
                             onSearch = { findOpen = true },
                             onAloud = { if (al.active) al.stop() else requestAloud() },
@@ -702,6 +730,7 @@ private fun ReaderBody(
             )
 
             ReaderJumpPill(jumpBack, showBars, onGo = { from -> goChapter(from.index, from.start) }, onClose = { jumpBack = null })
+            if (jumpBack == null) ReaderTranslatePill(trans.status, showBars)
 
             // the end of the book: the next volume, one tap away
             nextVol?.let { n ->

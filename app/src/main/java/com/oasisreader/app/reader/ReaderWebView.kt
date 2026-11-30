@@ -48,6 +48,7 @@ internal fun ReaderWebView(
     onReady: () -> Unit = {},
     onCover: (Boolean) -> Unit = {},
     onCopy: (String) -> Unit = {},
+    onTrMissing: (String) -> Unit = {},
     sidePad: Dp = 0.dp,
 ) {
     val context = LocalContext.current
@@ -78,6 +79,7 @@ internal fun ReaderWebView(
     callbacks.onReady = onReady
     callbacks.onCover = onCover
     callbacks.onCopy = onCopy
+    callbacks.onTrMissing = onTrMissing
     val bridge = remember { JsBridge(main, callbacks) }
 
     AndroidView(
@@ -132,6 +134,8 @@ internal class Callbacks {
     var onReady: () -> Unit = {}
     var onCover: (Boolean) -> Unit = {}
     var onCopy: (String) -> Unit = {}
+    /** 110: paragraphs of a translated page that had no translation (a JSON list). */
+    var onTrMissing: (String) -> Unit = {}
 }
 
 /** Called from the page script (window.Oasis). Calls arrive on a background thread. */
@@ -155,6 +159,7 @@ internal class JsBridge(private val main: Handler, private val cb: Callbacks) {
     @JavascriptInterface fun ready() { main.post { cb.onReady() } }
     @JavascriptInterface fun cover(on: Boolean) { main.post { cb.onCover(on) } }
     @JavascriptInterface fun copy(text: String) { main.post { cb.onCopy(text) } }
+    @JavascriptInterface fun trMissing(json: String) { main.post { cb.onTrMissing(json) } }
 }
 
 internal fun android.content.Context.findActivity(): Activity? {

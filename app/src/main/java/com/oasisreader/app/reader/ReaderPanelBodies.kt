@@ -130,6 +130,7 @@ internal fun ColumnScope.PagePanelBody(
 internal fun ColumnScope.NavPanelBody(
     hasBook: Boolean, aloud: Boolean, bookmarkCount: Int, finished: Boolean, canOrigin: Boolean, canAi: Boolean,
     onSummary: () -> Unit, onStory: () -> Unit, onAsk: () -> Unit,
+    translating: Boolean, onTranslate: () -> Unit,
     onToc: () -> Unit, onSearch: () -> Unit, onAloud: () -> Unit, onMarks: () -> Unit, onHighlights: () -> Unit,
     onExport: () -> Unit, onFinished: (Boolean) -> Unit, onNext: () -> Unit, onFolder: () -> Unit,
 ) {
@@ -157,6 +158,12 @@ internal fun ColumnScope.NavPanelBody(
                                 onClick = { aiMenu = false; open() },
                             )
                         }
+                        // 110 번역해서 읽기 (this book)
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { com.oasisreader.app.ui.Text("🌐 번역해서 읽기 · 한국어") },
+                            trailingIcon = { androidx.compose.material3.Switch(checked = translating, onCheckedChange = null) },
+                            onClick = { aiMenu = false; onTranslate() },
+                        )
                     }
                 },
                 onClick = { aiMenu = true },
