@@ -133,11 +133,17 @@ internal fun ColumnScope.NavPanelBody(
     translating: Boolean, onTranslate: () -> Unit,
     ahead: Boolean, onAhead: () -> Unit, onAgain: () -> Unit,
     langLabel: String, onLang: () -> Unit,
+    reopenAi: Int = 0,   // 110: changed after the language is picked — ✨ AI's menu opens again (to turn it on)
     onToc: () -> Unit, onSearch: () -> Unit, onAloud: () -> Unit, onMarks: () -> Unit, onHighlights: () -> Unit,
     onExport: () -> Unit, onFinished: (Boolean) -> Unit, onNext: () -> Unit, onFolder: () -> Unit,
 ) {
     fun T(e: String, l: String, f: () -> Unit) = com.oasisreader.app.ui.PanelTile(e, l, f)
     var aiMenu by remember { mutableStateOf(false) }
+    // only a change while the panel is open reopens it, not the value it is opened with
+    var reopened by remember { androidx.compose.runtime.mutableIntStateOf(reopenAi) }
+    androidx.compose.runtime.LaunchedEffect(reopenAi) {
+        if (reopenAi != reopened) { reopened = reopenAi; aiMenu = true }
+    }
     com.oasisreader.app.ui.PanelGrid(buildList {
         if (hasBook) add(T("📑", "목차", onToc))
         if (hasBook) add(T("🔍", "검색", onSearch))

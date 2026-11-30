@@ -462,10 +462,11 @@ private fun ReaderBody(
 
     // 110: the language of this book's translation
     var trLangOpen by remember { mutableStateOf(false) }
+    var aiReopen by remember { mutableIntStateOf(0) }
     if (trLangOpen) TranslateLangDialog(
         current = trans.lang,
-        onPick = { l -> trLangOpen = false; if (l != trans.lang) { trans.changeLang(l); reloadHere() } },
-        onDismiss = { trLangOpen = false },
+        onPick = { l -> trLangOpen = false; aiReopen++; if (l != trans.lang) { trans.changeLang(l); reloadHere() } },
+        onDismiss = { trLangOpen = false; aiReopen++ },
     )
     // 110: the first time it is turned on, what it does and costs
     var trAsk by remember { mutableStateOf(false) }
@@ -721,7 +722,8 @@ private fun ReaderBody(
                             translating = trans.on, ahead = trans.ahead,
                             onAhead = { trans.changeAhead(!trans.ahead) },
                             langLabel = trans.lang.label,
-                            onLang = { panel = Panel.NONE; trLangOpen = true },
+                            onLang = { trLangOpen = true },   // ☰ stays: the switch is next
+                            reopenAi = aiReopen,
                             onAgain = { panel = Panel.NONE; p?.let { trans.again(it.spine.map { s -> s.path }, curIndex) } },
                             onTranslate = {
                                 panel = Panel.NONE
