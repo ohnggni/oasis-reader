@@ -161,16 +161,17 @@ internal fun ColumnScope.NavPanelBody(
                             )
                         }
                         // 110 번역해서 읽기 (this book)
+                        // the language first: what it is translated into is chosen before it is turned on
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { com.oasisreader.app.ui.Text("🌐 번역해서 읽기 · $langLabel") },
+                            text = { com.oasisreader.app.ui.Text("🔤 번역 언어 · $langLabel") },
+                            onClick = { aiMenu = false; onLang() },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { com.oasisreader.app.ui.Text("🌐 번역해서 읽기") },
                             trailingIcon = { androidx.compose.material3.Switch(checked = translating, onCheckedChange = null) },
                             onClick = { aiMenu = false; onTranslate() },
                         )
                         if (translating) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { com.oasisreader.app.ui.Text("🔤 번역 언어 · $langLabel") },
-                                onClick = { aiMenu = false; onLang() },
-                            )
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { com.oasisreader.app.ui.Text("⏭ 다음 장 미리 번역") },
                                 trailingIcon = { androidx.compose.material3.Switch(checked = ahead, onCheckedChange = null) },

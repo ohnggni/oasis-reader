@@ -34,6 +34,8 @@ import java.io.File
  */
 internal class ReaderTranslate(
     private val app: Context, private val store: BookStore, private val bookId: String, private val scope: CoroutineScope,
+    /** The book's own language (OPF dc:language), to leave a book already in the chosen language alone. */
+    private val bookLang: () -> String?,
 ) {
     var on by mutableStateOf(AiPrefs.of(app).getBoolean(onKey(bookId), false))
         private set
@@ -57,6 +59,8 @@ internal class ReaderTranslate(
     private val running = HashMap<Int, Job>()
     /** Chapters whose leftover paragraphs (told by the page) were already asked for this time. */
     private val askedLeft = HashSet<Int>()
+    /** Told once per language that the book is in it already. */
+    private val warnedSame = HashSet<TranslateLang>()
     private var current = -1
     /** Chapters known to be translated whole (so going there asks nothing). */
     private val ready = HashSet<Int>()
@@ -125,8 +129,13 @@ internal class ReaderTranslate(
     suspend fun forPage(paths: List<String>, spine: Int): Map<String, String>? {
         if (!on) return null
         return withContext(Dispatchers.IO) {
-            val saved = cache.read(bookId, spine, lang.code) ?: return@withContext null
             val paras = paragraphs(paths, spine, lang) ?: return@withContext null
+            // nothing to send (already in this language): nothing to ask about either
+            if (paras.isEmpty() || lang.sameAsBook(bookLang(), paras.joinToString(" "))) {
+                ready.add(spine)
+                return@withContext null
+            }
+            val saved = cache.read(bookId, spine, lang.code) ?: return@withContext null
             if (cache.complete(saved, paras)) saved.items else null
         }?.also { ready.add(spine) }
     }
@@ -178,7 +187,13 @@ internal class ReaderTranslate(
         running[spine] = scope.launch {
             try {
                 val paras = withContext(Dispatchers.IO) { paragraphs(paths, spine, lang) }
-                if (paras != null && paras.isNotEmpty()) {
+                val same = paras != null && paras.isNotEmpty() && lang.sameAsBook(bookLang(), paras.joinToString(" "))
+                if (same || paras?.isEmpty() == true) {
+                    ready.add(spine)
+                    if (same && spine == current && warnedSame.add(lang)) {
+                        com.oasisreader.app.ui.Notice.show(app, "이 책은 이미 ${lang.label} 책이에요. 번역 언어를 바꿔 주세요")
+                    }
+                } else if (paras != null) {
                     val have = withContext(Dispatchers.IO) { cache.read(bookId, spine, lang.code)?.items.orEmpty() }
                     val got = ChapterTranslator.translate(
                         paras, have, asker(config),

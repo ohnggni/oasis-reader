@@ -53,6 +53,15 @@ class ChapterTranslateTest {
         assertNull(TranslateLang.of("xx"))
     }
 
+    @Test fun aBookAlreadyInTheLanguageIsLeftAlone() {
+        assertTrue(TranslateLang.EN.sameAsBook("en-US", "It was a dark and stormy night."))
+        assertFalse(TranslateLang.EN.sameAsBook("en", "한국어로 된 책인데 언어가 잘못 적혔다."))   // wrong dc:language
+        assertFalse(TranslateLang.EN.sameAsBook("fr", "C'était une nuit sombre."))
+        assertFalse(TranslateLang.EN.sameAsBook(null, "Hello."))
+        assertFalse(TranslateLang.KO.sameAsBook("ko", "한국어"))   // told by the letters instead (already)
+        assertTrue(TranslateLang.FR.sameAsBook("fr_FR", "C'était une nuit sombre et orageuse."))
+    }
+
     @Test fun theRulesNameTheLanguage() {
         val ko = ChapterTranslator.rules(TranslateLang.KO)
         assertTrue(ko.startsWith("한국어로 번역합니다."))

@@ -221,7 +221,7 @@ private fun ReaderBody(
     fun fontHref(f: FontOption) = if (f.googleFamily != null) "https://$ASSET_HOST${fonts.cssPath(f)}" else null
 
     // 110 번역해서 읽기
-    val trans = remember(bookId) { ReaderTranslate(app, store, bookId, scope) }
+    val trans = remember(bookId) { ReaderTranslate(app, store, bookId, scope) { pkg?.language } }
 
     // ── build the page for the current target ──
     LaunchedEffect(target) {

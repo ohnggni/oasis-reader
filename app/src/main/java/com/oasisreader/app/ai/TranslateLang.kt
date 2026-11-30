@@ -42,6 +42,25 @@ enum class TranslateLang(val code: String, val label: String, val names: String,
         }
     }
 
+    /**
+     * The book says it is in this language ([bookLang]: the OPF's dc:language) and the text reads
+     * so too. Only asked for languages in Latin letters, where [already] cannot tell: some books
+     * carry a wrong dc:language, so the letters must agree as well.
+     */
+    fun sameAsBook(bookLang: String?, text: String): Boolean {
+        if (script != Script.LATIN || bookLang.isNullOrBlank()) return false
+        val primary = bookLang.trim().lowercase().substringBefore('-').substringBefore('_')
+        if (primary != code.substringBefore('-')) return false
+        var letters = 0
+        var latin = 0
+        for (c in text) {
+            if (!Character.isLetter(c)) continue
+            letters++
+            if (c < '\u0250') latin++
+        }
+        return letters > 0 && latin * 10 >= letters * 9
+    }
+
     companion object {
         val DEFAULT = KO
         fun of(code: String?): TranslateLang? = entries.firstOrNull { it.code == code }
