@@ -18,13 +18,13 @@ class TranslationCache(private val filesDir: File) {
 
     private fun file(bookId: String, lang: String, spine: Int) = File(filesDir, "ai/$bookId/tr_${lang}_$spine.json")
 
-    fun read(bookId: String, spine: Int, lang: String = ChapterTranslator.LANG): Saved? {
+    fun read(bookId: String, spine: Int, lang: String = TranslateLang.DEFAULT.code): Saved? {
         val raw = runCatching { file(bookId, lang, spine).readText() }.getOrNull() ?: return null
         return runCatching { json.decodeFromString(Saved.serializer(), raw) }.getOrNull()?.takeIf { it.lang == lang }
     }
 
     /** [items] added to what is kept (a new translation of the same paragraph wins). */
-    fun add(bookId: String, spine: Int, model: String, items: Map<String, String>, lang: String = ChapterTranslator.LANG): Saved {
+    fun add(bookId: String, spine: Int, model: String, items: Map<String, String>, lang: String = TranslateLang.DEFAULT.code): Saved {
         val old = read(bookId, spine, lang)?.items.orEmpty()
         val saved = Saved(model, lang, old + items)
         val f = file(bookId, lang, spine)
@@ -34,7 +34,7 @@ class TranslationCache(private val filesDir: File) {
     }
 
     /** 다시 번역: the chapter's translations are dropped (made anew with the model chosen now). */
-    fun remove(bookId: String, spine: Int, lang: String = ChapterTranslator.LANG) {
+    fun remove(bookId: String, spine: Int, lang: String = TranslateLang.DEFAULT.code) {
         file(bookId, lang, spine).delete()
     }
 

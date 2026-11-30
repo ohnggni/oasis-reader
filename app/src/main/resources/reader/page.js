@@ -1133,16 +1133,6 @@
   function trKey(t) {
     return (t || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/[\s\u00A0\u3000]+/g, ' ').trim();
   }
-  function trNeeds(t) {
-    var letters = 0, ko = 0;
-    for (var i = 0; i < t.length; i++) {
-      var c = t.charAt(i);
-      if (!/\p{L}/u.test(c)) continue;
-      letters++;
-      if (/[\uAC00-\uD7A3\u3131-\u318E]/.test(c)) ko++;
-    }
-    return letters > 0 && ko * 2 < letters;
-  }
   function trPut(b, t) {
     var pics = [], notes = [], seenText = false;
     var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null), n;
@@ -1398,7 +1388,7 @@
      are matched as ChapterTranslator.key matches them (trKey), so this must stay the same rule.
      Pictures stay where they were (before or after the words); a note number goes back where its
      number is in the translation, or at the end. Blocks not found are told to the app, which
-     translates them for the next opening. */
+     leaves out those already in the book's language and translates the rest. */
   (function translatePage() {
     if (!TR) return;
     var leaf = TTS_BLOCK, missing = [], bs = content.querySelectorAll(leaf);
@@ -1408,7 +1398,7 @@
       var k = trKey(trText(b));
       if (!k) continue;
       var t = CFG.tr[k];
-      if (t == null) { if (trNeeds(k) && missing.length < 300) missing.push(k); continue; }
+      if (t == null) { if (/\p{L}/u.test(k) && missing.length < 300) missing.push(k); continue; }
       trPut(b, t);
     }
     if (missing.length && bridge.trMissing) bridge.trMissing(JSON.stringify(missing));

@@ -4,6 +4,7 @@ import com.oasisreader.app.ai.AiEnd
 import com.oasisreader.app.ai.AiPrompt
 import com.oasisreader.app.ai.AiReply
 import com.oasisreader.app.ai.ChapterTranslator
+import com.oasisreader.app.ai.TranslateLang
 import com.oasisreader.app.ai.TranslationCache
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -37,6 +38,28 @@ class ChapterTranslateTest {
         assertFalse(ChapterTranslator.needs("12."))
         assertFalse(ChapterTranslator.needs("이미 한국어로 된 문단, with"))
         assertTrue(ChapterTranslator.needs("日本語の文"))
+    }
+
+    @Test fun eachLanguageKnowsItsOwnText() {
+        assertTrue(TranslateLang.JA.already("これは日本語の文です。"))
+        assertFalse(TranslateLang.JA.already("This is English."))
+        assertTrue(TranslateLang.ZH_HANS.already("这是中文的句子。"))
+        assertFalse(TranslateLang.ZH_HANS.already("これは日本語の文です。"))
+        assertFalse(TranslateLang.EN.already("Hello there."))   // Latin letters cannot be told apart
+        assertTrue(TranslateLang.EN.already("* * *"))
+        assertTrue(ChapterTranslator.needs("한국어 문단", TranslateLang.EN))
+        assertFalse(ChapterTranslator.needs("한국어 문단", TranslateLang.KO))
+        assertEquals(TranslateLang.ZH_HANT, TranslateLang.of("zh-Hant"))
+        assertNull(TranslateLang.of("xx"))
+    }
+
+    @Test fun theRulesNameTheLanguage() {
+        val ko = ChapterTranslator.rules(TranslateLang.KO)
+        assertTrue(ko.startsWith("한국어로 번역합니다."))
+        assertTrue(ko.contains("이름은 한글로"))
+        val en = ChapterTranslator.prompt(emptyList(), listOf("가."), TranslateLang.EN).system
+        assertTrue(en.startsWith("영어로 번역합니다."))
+        assertTrue(en.contains("자연스러운 영어로") && en.contains("이름은 영어 표기로"))
     }
 
     @Test fun paragraphsOfAChapter() {
@@ -111,6 +134,9 @@ class ChapterTranslateTest {
             assertTrue(java.io.File(dir, "ai/b1/tr_ko_3.json").isFile)
             c.remove("b1", 3)
             assertNull(c.read("b1", 3))
+            c.add("b1", 3, "m", mapOf("가." to "A."), lang = "en")
+            assertNull(c.read("b1", 3))   // another language is kept apart
+            assertEquals(mapOf("가." to "A."), c.read("b1", 3, "en")?.items)
         } finally {
             dir.deleteRecursively()
         }

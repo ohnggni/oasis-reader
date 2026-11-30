@@ -17,8 +17,6 @@ object ChapterTranslator {
     /** A translation that cannot be used; the message is the short Korean reason. */
     class Failed(message: String, val refused: Boolean = false) : Exception(message)
 
-    const val LANG = "ko"
-
     /** About this many characters of the book go in one request. */
     const val PIECE = 3_500
 
@@ -34,21 +32,12 @@ object ChapterTranslator {
     /** How a paragraph is matched: white space as one space, invisible spaces gone. */
     fun key(text: String): String = text.replace(ZERO_WIDTH, "").replace(SPACE, " ").trim()
 
-    /** A paragraph worth sending: it has letters, and most of them are not Korean already. */
-    fun needs(text: String): Boolean {
-        var letters = 0
-        var korean = 0
-        for (c in text) {
-            if (!Character.isLetter(c)) continue
-            letters++
-            if (c in '가'..'힣' || c in 'ㄱ'..'ㆎ') korean++
-        }
-        return letters > 0 && korean * 2 < letters
-    }
+    /** A paragraph worth sending: it has letters, and is not in [lang] already. */
+    fun needs(text: String, lang: TranslateLang = TranslateLang.DEFAULT): Boolean = !lang.already(text)
 
     /** The chapter's paragraphs to send, each once, in order. */
-    fun paragraphs(html: String): List<String> =
-        ChapterText.of(html).split('\n').map { key(it) }.filter { needs(it) }.distinct()
+    fun paragraphs(html: String, lang: TranslateLang = TranslateLang.DEFAULT): List<String> =
+        ChapterText.of(html).split('\n').map { key(it) }.filter { needs(it, lang) }.distinct()
 
     /** [paras] in runs of at most about [max] characters (a longer paragraph is a run of its own). */
     fun pieces(paras: List<String>, max: Int = PIECE): List<IntRange> {
@@ -68,15 +57,15 @@ object ChapterTranslator {
         return out
     }
 
-    private const val RULES =
-        "책 본문을 한국어로 번역합니다. [번역할 글]의 각 줄은 [번호]로 시작하는 한 문단입니다. " +
+    fun rules(lang: TranslateLang): String =
+        "${lang.label}로 번역합니다. [번역할 글]의 각 줄은 [번호]로 시작하는 한 문단입니다. " +
             "같은 [번호]를 앞에 붙여 한 문단을 한 줄로, 번호 순서대로, 빠짐없이 번역만 씁니다. " +
             "문단을 합치거나 나누지 않고, 설명이나 머리말을 쓰지 않습니다. " +
-            "원문의 문체와 어조를 살려 자연스러운 한국어로 옮기고, 대화는 대사답게, 사람과 곳의 이름은 한글로 일관되게 옮깁니다. " +
+            "원문의 문체와 어조를 살려 자연스러운 ${lang.label}로 옮기고, 대화는 대사답게, 사람과 곳의 이름은 ${lang.names}로 일관되게 옮깁니다. " +
             "[앞 문맥]은 뜻을 잡는 데만 쓰고 번역하지 않습니다."
 
-    fun prompt(before: List<String>, piece: List<String>): AiPrompt = AiPrompt(
-        RULES,
+    fun prompt(before: List<String>, piece: List<String>, lang: TranslateLang = TranslateLang.DEFAULT): AiPrompt = AiPrompt(
+        rules(lang),
         listOfNotNull(
             before.takeIf { it.isNotEmpty() }?.let { "[앞 문맥]\n" + it.joinToString("\n") },
             "[번역할 글]\n" + piece.mapIndexed { i, p -> "[${i + 1}] $p" }.joinToString("\n"),
@@ -119,6 +108,7 @@ object ChapterTranslator {
         ask: suspend (AiPrompt) -> AiReply,
         progress: (Int, Int) -> Unit = { _, _ -> },
         parallel: Int = PARALLEL,
+        lang: TranslateLang = TranslateLang.DEFAULT,
     ): Map<String, String> {
         val todo = paras.filter { it !in have }
         if (todo.isEmpty()) return emptyMap()
@@ -132,10 +122,10 @@ object ChapterTranslator {
                     gate.withPermit {
                         val piece = todo.subList(r.first, r.last + 1)
                         val before = before(paras, piece.first())
-                        val got = once(before, piece, ask).toMutableMap()
+                        val got = once(before, piece, ask, lang).toMutableMap()
                         val missing = piece.filter { it !in got }
                         if (missing.isNotEmpty() && piece.size > 1) {
-                            for (p in missing) got.putAll(once(before(paras, p), listOf(p), ask))
+                            for (p in missing) got.putAll(once(before(paras, p), listOf(p), ask, lang))
                         }
                         progress(done.incrementAndGet(), ranges.size)
                         got
@@ -153,8 +143,8 @@ object ChapterTranslator {
         return if (at <= 0) emptyList() else paras.subList((at - CONTEXT).coerceAtLeast(0), at)
     }
 
-    private suspend fun once(before: List<String>, piece: List<String>, ask: suspend (AiPrompt) -> AiReply): Map<String, String> {
-        val r = ask(prompt(before, piece))
+    private suspend fun once(before: List<String>, piece: List<String>, ask: suspend (AiPrompt) -> AiReply, lang: TranslateLang): Map<String, String> {
+        val r = ask(prompt(before, piece, lang))
         if (r.end == AiEnd.REFUSED) throw Failed("이 내용은 번역해 주지 않았습니다", refused = true)
         val got = parse(r.text, piece.size)
         // a single paragraph may come back without its number

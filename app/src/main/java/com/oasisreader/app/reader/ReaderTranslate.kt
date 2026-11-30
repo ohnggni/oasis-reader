@@ -1,6 +1,8 @@
 package com.oasisreader.app.reader
 
 import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +12,7 @@ import com.oasisreader.app.ai.AiPrefs
 import com.oasisreader.app.ai.AiPrompt
 import com.oasisreader.app.ai.AiReply
 import com.oasisreader.app.ai.ChapterTranslator
+import com.oasisreader.app.ai.TranslateLang
 import com.oasisreader.app.ai.TranslationCache
 import com.oasisreader.app.data.BookStore
 import kotlinx.coroutines.CancellationException
@@ -39,6 +42,12 @@ internal class ReaderTranslate(
         private set
     /** 다음 장 미리 번역 (all books, off at first): only ever the one chapter after the one on screen. */
     var ahead by mutableStateOf(AiPrefs.of(app).getBoolean(AHEAD, false))
+        private set
+    /** The language this book is translated into (per book; a new book starts with the last one chosen). */
+    var lang by mutableStateOf(
+        TranslateLang.of(AiPrefs.of(app).getString(langKey(bookId), null))
+            ?: TranslateLang.of(AiPrefs.of(app).getString(LAST_LANG, null)) ?: TranslateLang.DEFAULT,
+    )
         private set
     /** "번역 중 40%" while the chapter on screen is being translated. */
     var status by mutableStateOf<String?>(null)
@@ -72,6 +81,18 @@ internal class ReaderTranslate(
         }
     }
 
+    /** Another language for this book: its own translations (kept apart), made as the chapters are opened. */
+    fun changeLang(value: TranslateLang) {
+        if (value == lang) return
+        lang = value
+        AiPrefs.of(app).edit().putString(langKey(bookId), value.code).putString(LAST_LANG, value.code).apply()
+        running.values.forEach { it.cancel() }
+        running.clear()
+        ready.clear()
+        askedLeft.clear()
+        status = null
+    }
+
     fun changeAhead(value: Boolean) {
         ahead = value
         AiPrefs.of(app).edit().putBoolean(AHEAD, value).apply()
@@ -93,7 +114,7 @@ internal class ReaderTranslate(
         running.remove(spine)?.cancel()
         ready.remove(spine)
         askedLeft.remove(spine)
-        cache.remove(bookId, spine)
+        cache.remove(bookId, spine, lang.code)
         ensure(paths, spine)
     }
 
@@ -104,8 +125,8 @@ internal class ReaderTranslate(
     suspend fun forPage(paths: List<String>, spine: Int): Map<String, String>? {
         if (!on) return null
         return withContext(Dispatchers.IO) {
-            val saved = cache.read(bookId, spine) ?: return@withContext null
-            val paras = paragraphs(paths, spine) ?: return@withContext null
+            val saved = cache.read(bookId, spine, lang.code) ?: return@withContext null
+            val paras = paragraphs(paths, spine, lang) ?: return@withContext null
             if (cache.complete(saved, paras)) saved.items else null
         }?.also { ready.add(spine) }
     }
@@ -127,15 +148,16 @@ internal class ReaderTranslate(
     fun leftOver(spine: Int, json: String, reload: () -> Unit) {
         if (!on || spine != current || !askedLeft.add(spine)) return
         val texts = runCatching { Json.decodeFromString(ListSerializer(String.serializer()), json) }.getOrNull()
-            ?.map { ChapterTranslator.key(it) }?.filter { ChapterTranslator.needs(it) }?.distinct().orEmpty()
+            ?.map { ChapterTranslator.key(it) }?.filter { ChapterTranslator.needs(it, lang) }?.distinct().orEmpty()
         if (texts.isEmpty()) return
         val config = config() ?: return
+        val lang = lang
         scope.launch {
             try {
-                val have = withContext(Dispatchers.IO) { cache.read(bookId, spine)?.items.orEmpty() }
-                val got = ChapterTranslator.translate(texts, have, asker(config))
+                val have = withContext(Dispatchers.IO) { cache.read(bookId, spine, lang.code)?.items.orEmpty() }
+                val got = ChapterTranslator.translate(texts, have, asker(config), lang = lang)
                 if (got.isNotEmpty()) {
-                    keep(spine, config, got)
+                    keep(spine, config, got, lang)
                     if (on && spine == current) reload()
                 }
             } catch (e: CancellationException) {
@@ -152,21 +174,23 @@ internal class ReaderTranslate(
             com.oasisreader.app.ui.Notice.show(app, "AI 연결이 꺼져 있어 번역하지 못했습니다")
             return
         }
+        val lang = lang
         running[spine] = scope.launch {
             try {
-                val paras = withContext(Dispatchers.IO) { paragraphs(paths, spine) }
+                val paras = withContext(Dispatchers.IO) { paragraphs(paths, spine, lang) }
                 if (paras != null && paras.isNotEmpty()) {
-                    val have = withContext(Dispatchers.IO) { cache.read(bookId, spine)?.items.orEmpty() }
+                    val have = withContext(Dispatchers.IO) { cache.read(bookId, spine, lang.code)?.items.orEmpty() }
                     val got = ChapterTranslator.translate(
                         paras, have, asker(config),
                         progress = { n, total ->
                             if (spine == current && total > 0) status = "번역 중 ${n * 100 / total}%"
                         },
+                        lang = lang,
                     )
                     if (spine == current) status = null
                     ready.add(spine)
                     if (got.isNotEmpty()) {
-                        keep(spine, config, got)
+                        keep(spine, config, got, lang)
                         if (on && spine == current) reload()
                     }
                 }
@@ -191,8 +215,8 @@ internal class ReaderTranslate(
 
     private fun config(): AiConfig? = AiPrefs.active(app)?.takeIf { it.model.isNotBlank() }
 
-    private fun paragraphs(paths: List<String>, spine: Int): List<String>? = runCatching {
-        ChapterTranslator.paragraphs(File(store.contentDir(bookId), paths[spine]).readText())
+    private fun paragraphs(paths: List<String>, spine: Int, lang: TranslateLang): List<String>? = runCatching {
+        ChapterTranslator.paragraphs(File(store.contentDir(bookId), paths[spine]).readText(), lang)
     }.getOrNull()
 
     /** One request, its tokens counted for the service that answered. */
@@ -201,15 +225,17 @@ internal class ReaderTranslate(
     }
 
     /** What has been paid for is written even if the reader is left just then. */
-    private suspend fun keep(spine: Int, config: AiConfig, items: Map<String, String>) {
+    private suspend fun keep(spine: Int, config: AiConfig, items: Map<String, String>, lang: TranslateLang) {
         withContext(NonCancellable + Dispatchers.IO) {
-            runCatching { cache.add(bookId, spine, config.model, items) }
+            runCatching { cache.add(bookId, spine, config.model, items, lang.code) }
         }
     }
 
     private companion object {
         const val SEEN = "tr_seen"
         const val AHEAD = "tr_ahead"
+        const val LAST_LANG = "tr_lang_last"
+        fun langKey(bookId: String) = "tr_lang_$bookId"
         fun onKey(bookId: String) = "tr_on_$bookId"
         fun usedKey(bookId: String) = "tr_used_$bookId"
     }
@@ -241,5 +267,28 @@ internal fun TranslateNextDialog(onTranslate: () -> Unit, onOriginal: () -> Unit
         text = { com.oasisreader.app.ui.Text("이 장도 번역할까요?", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge) },
         confirmButton = { androidx.compose.material3.TextButton(onClick = onTranslate) { com.oasisreader.app.ui.Text("번역") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onOriginal) { com.oasisreader.app.ui.Text("원문으로") } },
+    )
+}
+
+/** 110: the language this book is translated into. */
+@androidx.compose.runtime.Composable
+internal fun TranslateLangDialog(current: TranslateLang, onPick: (TranslateLang) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { com.oasisreader.app.ui.Text("번역 언어") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                for (l in TranslateLang.entries) {
+                    androidx.compose.foundation.layout.Row(
+                        androidx.compose.ui.Modifier.fillMaxWidth().clickable { onPick(l) },
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = l == current, onClick = { onPick(l) })
+                        com.oasisreader.app.ui.Text(l.label)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { com.oasisreader.app.ui.Text("닫기") } },
     )
 }

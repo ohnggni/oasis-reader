@@ -460,6 +460,13 @@ private fun ReaderBody(
     // whether a key is saved: asked again each time ☰ opens
     val aiOn = remember(panel == Panel.NAV) { panel == Panel.NAV && com.oasisreader.app.ai.AiPrefs.active(app) != null }
 
+    // 110: the language of this book's translation
+    var trLangOpen by remember { mutableStateOf(false) }
+    if (trLangOpen) TranslateLangDialog(
+        current = trans.lang,
+        onPick = { l -> trLangOpen = false; if (l != trans.lang) { trans.changeLang(l); reloadHere() } },
+        onDismiss = { trLangOpen = false },
+    )
     // 110: the first time it is turned on, what it does and costs
     var trAsk by remember { mutableStateOf(false) }
     if (trAsk) TranslateFirstDialog(
@@ -713,6 +720,8 @@ private fun ReaderBody(
                             onAsk = { openAi { ai.openAsk(it) } },
                             translating = trans.on, ahead = trans.ahead,
                             onAhead = { trans.changeAhead(!trans.ahead) },
+                            langLabel = trans.lang.label,
+                            onLang = { panel = Panel.NONE; trLangOpen = true },
                             onAgain = { panel = Panel.NONE; p?.let { trans.again(it.spine.map { s -> s.path }, curIndex) } },
                             onTranslate = {
                                 panel = Panel.NONE
