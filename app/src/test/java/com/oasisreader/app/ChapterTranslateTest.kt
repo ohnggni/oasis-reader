@@ -1,0 +1,116 @@
+package com.oasisreader.app
+
+import com.oasisreader.app.ai.AiEnd
+import com.oasisreader.app.ai.AiPrompt
+import com.oasisreader.app.ai.AiReply
+import com.oasisreader.app.ai.ChapterTranslator
+import com.oasisreader.app.ai.TranslationCache
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.file.Files
+import java.util.Collections
+
+class ChapterTranslateTest {
+    private fun reply(text: String, end: AiEnd = AiEnd.DONE) = AiReply(text, 1, 1, end)
+
+    /** Answers every numbered line of the piece as "KO:<original>", except [drop]. */
+    private fun echo(drop: Set<String> = emptySet(), asked: MutableList<AiPrompt>? = null): suspend (AiPrompt) -> AiReply = { p ->
+        asked?.add(p)
+        val lines = p.user.substringAfter("[번역할 글]\n").lines()
+        reply(lines.mapNotNull { l ->
+            val m = Regex("^\\[(\\d+)] (.*)$").find(l) ?: return@mapNotNull null
+            if (m.groupValues[2] in drop) null else "[${m.groupValues[1]}] KO:${m.groupValues[2]}"
+        }.joinToString("\n"))
+    }
+
+    @Test fun keyFoldsSpaces() {
+        assertEquals("a b c", ChapterTranslator.key("  a \n b​ \t c "))
+    }
+
+    @Test fun onlyForeignLettersAreSent() {
+        assertTrue(ChapterTranslator.needs("He said, \"Go.\""))
+        assertFalse(ChapterTranslator.needs("***"))
+        assertFalse(ChapterTranslator.needs("12."))
+        assertFalse(ChapterTranslator.needs("이미 한국어로 된 문단, with"))
+        assertTrue(ChapterTranslator.needs("日本語の文"))
+    }
+
+    @Test fun paragraphsOfAChapter() {
+        val html = """<body><h1>Chapter 1</h1><p>First
+ <em>line</em>.</p><p>* * *</p><p>First line.</p><p>한국어</p><p>Two<br/>parts</p></body>"""
+        assertEquals(listOf("Chapter 1", "First line.", "Two", "parts"), ChapterTranslator.paragraphs(html))
+    }
+
+    @Test fun piecesStayUnderTheSize() {
+        val paras = listOf("a".repeat(40), "b".repeat(40), "c".repeat(40), "d".repeat(200), "e")
+        assertEquals(listOf(0..1, 2..2, 3..3, 4..4), ChapterTranslator.pieces(paras, max = 100))
+        assertEquals(listOf(0..4), ChapterTranslator.pieces(paras, max = 10_000))
+        assertTrue(ChapterTranslator.pieces(emptyList()).isEmpty())
+    }
+
+    @Test fun parseReadsNumbersAndJoinsBrokenLines() {
+        val got = ChapterTranslator.parse("머리말\n[1] 하나\n이어짐\n\n[2]둘\n[9] 밖\n[3] 셋\n[3] 다시", 3)
+        assertEquals(mapOf(1 to "하나 이어짐", 2 to "둘"), got)
+    }
+
+    @Test fun promptNumbersThePieceAndGivesContext() {
+        val p = ChapterTranslator.prompt(listOf("Before."), listOf("One.", "Two."))
+        assertEquals("[앞 문맥]\nBefore.\n\n[번역할 글]\n[1] One.\n[2] Two.", p.user)
+        assertEquals("[번역할 글]\n[1] One.", ChapterTranslator.prompt(emptyList(), listOf("One.")).user)
+    }
+
+    @Test fun translateKeepsOrderAndSkipsWhatIsKept() = runBlocking {
+        val asked = Collections.synchronizedList(ArrayList<AiPrompt>())
+        val paras = (1..20).map { "Paragraph number $it " + "x".repeat(300) }
+        val out = ChapterTranslator.translate(paras, have = mapOf(paras[0] to "있음"), ask = echo(asked = asked))
+        assertEquals(paras.drop(1), out.keys.toList())
+        assertEquals("KO:${paras[5]}", out[paras[5]])
+        assertTrue(asked.size > 1)
+        assertTrue(asked.none { it.user.substringAfter("[번역할 글]").contains(paras[0]) })
+    }
+
+    @Test fun missingParagraphsAreAskedAgainAlone() = runBlocking {
+        val paras = listOf("One.", "Two.", "Three.")
+        var first = true
+        val asked = ArrayList<AiPrompt>()
+        val ask: suspend (AiPrompt) -> AiReply = { p ->
+            if (first) { first = false; echo(drop = setOf("Two."), asked = asked)(p) } else echo(asked = asked)(p)
+        }
+        val out = ChapterTranslator.translate(paras, emptyMap(), ask)
+        assertEquals(mapOf("One." to "KO:One.", "Two." to "KO:Two.", "Three." to "KO:Three."), out)
+        assertEquals(2, asked.size)
+        assertEquals("[앞 문맥]\nOne.\n\n[번역할 글]\n[1] Two.", asked[1].user)
+    }
+
+    @Test fun aSingleParagraphMayComeBackWithoutItsNumber() = runBlocking {
+        val out = ChapterTranslator.translate(listOf("Hi."), emptyMap(), { reply("안녕.\n") })
+        assertEquals(mapOf("Hi." to "안녕."), out)
+    }
+
+    @Test(expected = ChapterTranslator.Failed::class)
+    fun aRefusalStops(): Unit = runBlocking {
+        ChapterTranslator.translate(listOf("Hi."), emptyMap(), { reply("", AiEnd.REFUSED) })
+        Unit
+    }
+
+    @Test fun cacheAddsAndReads() {
+        val dir = Files.createTempDirectory("tr").toFile()
+        try {
+            val c = TranslationCache(dir)
+            assertNull(c.read("b1", 3))
+            c.add("b1", 3, "m1", mapOf("A." to "가."))
+            val s = c.add("b1", 3, "m2", mapOf("B." to "나."))
+            assertEquals(mapOf("A." to "가.", "B." to "나."), s.items)
+            assertEquals(s, c.read("b1", 3))
+            assertTrue(c.complete(s, listOf("A.", "B.")))
+            assertFalse(c.complete(s, listOf("A.", "C.")))
+            assertTrue(java.io.File(dir, "ai/b1/tr_ko_3.json").isFile)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}
