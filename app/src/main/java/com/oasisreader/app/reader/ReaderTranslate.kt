@@ -34,6 +34,12 @@ internal class ReaderTranslate(
 ) {
     var on by mutableStateOf(AiPrefs.of(app).getBoolean(onKey(bookId), false))
         private set
+    /** This book has been read translated before: the 🌐 button is in the top bar. */
+    var used by mutableStateOf(AiPrefs.of(app).getBoolean(usedKey(bookId), false))
+        private set
+    /** 다음 장 미리 번역 (all books, off at first): only ever the one chapter after the one on screen. */
+    var ahead by mutableStateOf(AiPrefs.of(app).getBoolean(AHEAD, false))
+        private set
     /** "번역 중 40%" while the chapter on screen is being translated. */
     var status by mutableStateOf<String?>(null)
         private set
@@ -43,14 +49,20 @@ internal class ReaderTranslate(
     /** Chapters whose leftover paragraphs (told by the page) were already asked for this time. */
     private val askedLeft = HashSet<Int>()
     private var current = -1
+    /** Chapters known to be translated whole (so going there asks nothing). */
+    private val ready = HashSet<Int>()
     /** Builds the page on screen again (its translation is ready). */
     private var reload: () -> Unit = {}
 
     /** Whether the first-time note (paid service, chapter by chapter) has been agreed to. */
     fun seen() = AiPrefs.of(app).getBoolean(SEEN, false)
 
+    /** Off keeps what was translated: turned on again, those chapters are not asked for again. */
     fun set(value: Boolean) {
-        if (value) AiPrefs.of(app).edit().putBoolean(SEEN, true).apply()
+        if (value) {
+            AiPrefs.of(app).edit().putBoolean(SEEN, true).putBoolean(usedKey(bookId), true).apply()
+            used = true
+        }
         on = value
         AiPrefs.of(app).edit().putBoolean(onKey(bookId), value).apply()
         if (!value) {
@@ -58,6 +70,31 @@ internal class ReaderTranslate(
             running.clear()
             status = null
         }
+    }
+
+    fun setAhead(value: Boolean) {
+        ahead = value
+        AiPrefs.of(app).edit().putBoolean(AHEAD, value).apply()
+    }
+
+    /**
+     * Going from chapter [from] to [to] (translated, not reading aloud): ask first, unless [to] is
+     * known to be translated, or is the next one and 미리 번역 is on. Quick (what is known now).
+     */
+    fun askBefore(from: Int, to: Int): Boolean = on && to != from && !(ahead && to == from + 1) && to !in ready
+
+    /** The same, looking at the kept translation when it is not known yet. */
+    suspend fun needsAsk(paths: List<String>, from: Int, to: Int): Boolean =
+        askBefore(from, to) && forPage(paths, to) == null
+
+    /** 이 장 다시 번역 (with the model chosen now): the page shows the old one until the new one is done. */
+    fun again(paths: List<String>, spine: Int) {
+        if (!on) return
+        running.remove(spine)?.cancel()
+        ready.remove(spine)
+        askedLeft.remove(spine)
+        cache.remove(bookId, spine)
+        ensure(paths, spine)
     }
 
     /**
@@ -70,7 +107,7 @@ internal class ReaderTranslate(
             val saved = cache.read(bookId, spine) ?: return@withContext null
             val paras = paragraphs(paths, spine) ?: return@withContext null
             if (cache.complete(saved, paras)) saved.items else null
-        }
+        }?.also { ready.add(spine) }
     }
 
     /** A chapter has been opened: translate it if need be ([reload] when done), then the next. */
@@ -80,6 +117,10 @@ internal class ReaderTranslate(
         if (!on) return
         if (running[spine]?.isActive != true) status = null
         ensure(paths, spine)
+        // what is next to it, so turning there knows whether to ask
+        scope.launch {
+            for (n in listOf(spine - 1, spine + 1)) if (n in paths.indices && n !in ready) forPage(paths, n)
+        }
     }
 
     /** The page found paragraphs it has no translation for ([json]: a list of them). */
@@ -123,6 +164,7 @@ internal class ReaderTranslate(
                         },
                     )
                     if (spine == current) status = null
+                    ready.add(spine)
                     if (got.isNotEmpty()) {
                         keep(spine, config, got)
                         if (on && spine == current) reload()
@@ -138,11 +180,12 @@ internal class ReaderTranslate(
                 }
                 return@launch
             } finally {
-                running.remove(spine)
+                // not a newer one started for the same chapter (다시 번역)
+                if (running[spine] === coroutineContext[Job]) running.remove(spine)
             }
-            // the next chapter, while this one is read
+            // 미리 번역: the next chapter only, while this one is read — never the one after it
             val next = spine + 1
-            if (on && spine == current && next < paths.size && running[next]?.isActive != true) ensure(paths, next)
+            if (ahead && on && spine == current && next < paths.size && running[next]?.isActive != true) ensure(paths, next)
         }
     }
 
@@ -166,7 +209,9 @@ internal class ReaderTranslate(
 
     private companion object {
         const val SEEN = "tr_seen"
+        const val AHEAD = "tr_ahead"
         fun onKey(bookId: String) = "tr_on_$bookId"
+        fun usedKey(bookId: String) = "tr_used_$bookId"
     }
 }
 
@@ -178,12 +223,23 @@ internal fun TranslateFirstDialog(onYes: () -> Unit, onNo: () -> Unit) {
         title = { com.oasisreader.app.ui.Text("🌐 번역해서 읽기") },
         text = {
             com.oasisreader.app.ui.Text(
-                "AI 연결의 유료 API로 장 단위로 번역해요. 장편 한 권에 대략 수백 원이고, 사용량은 AI 연결에서 볼 수 있어요.\n\n" +
+                "AI 연결의 유료 API로 장 단위로 번역해요. 요금은 서비스와 모델마다 다르니, 반드시 AI 연결의 사용량과 서비스 콘솔의 지출을 확인하면서 쓰세요.\n\n" +
                     "지금 쪽만 가볍게 보려면 글자를 길게 눌러 [쪽 전체] → [찾아보기]로 파파고 같은 번역 앱을 쓸 수 있어요.",
                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
             )
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = onYes) { com.oasisreader.app.ui.Text("켜기") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onNo) { com.oasisreader.app.ui.Text("취소") } },
+    )
+}
+
+/** 110: going to a chapter that is not translated yet (미리 번역 off, or further away). */
+@androidx.compose.runtime.Composable
+internal fun TranslateNextDialog(onTranslate: () -> Unit, onOriginal: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { com.oasisreader.app.ui.Text("이 장도 번역할까요?", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onTranslate) { com.oasisreader.app.ui.Text("번역") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onOriginal) { com.oasisreader.app.ui.Text("원문으로") } },
     )
 }

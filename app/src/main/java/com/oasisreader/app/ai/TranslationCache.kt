@@ -33,6 +33,11 @@ class TranslationCache(private val filesDir: File) {
         return saved
     }
 
+    /** 다시 번역: the chapter's translations are dropped (made anew with the model chosen now). */
+    fun remove(bookId: String, spine: Int, lang: String = ChapterTranslator.LANG) {
+        file(bookId, lang, spine).delete()
+    }
+
     /** Whether every paragraph of [paras] has its translation. */
     fun complete(saved: Saved?, paras: List<String>): Boolean = saved != null && paras.all { it in saved.items }
 }

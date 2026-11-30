@@ -300,10 +300,32 @@ private fun ReaderBody(
         if (jumpBack == null) jumpBack = Target(curIndex, curFraction) to (p.overall(curIndex, curFraction) * 100).roundToInt()
     }
 
+    // 110: a chapter not translated yet asks first ([TranslateNextDialog]); reading aloud it goes on in the original
+    var trGo by remember { mutableStateOf<Target?>(null) }
     fun goChapter(index: Int, start: Float = 0f, anchor: String? = null) {
         val p = pkg ?: return
         if (index !in p.spine.indices) return
-        target = Target(index, start, anchor)
+        val t = Target(index, start, anchor)
+        if (!trans.askBefore(curIndex, index)) { target = t; return }
+        val from = curIndex
+        scope.launch {
+            when {
+                !trans.needsAsk(p.spine.map { it.path }, from, index) -> target = t
+                al.active -> {
+                    trans.set(false)
+                    com.oasisreader.app.ui.Notice.show(context, "원문으로 넘어갑니다")
+                    target = t
+                }
+                else -> trGo = t
+            }
+        }
+    }
+    trGo?.let { t ->
+        TranslateNextDialog(
+            onTranslate = { trGo = null; target = t },
+            onOriginal = { trGo = null; trans.set(false); target = t },
+            onDismiss = { trGo = null },
+        )
     }
 
     // ── 소리 내 읽기: what it needs from this screen ──
@@ -567,7 +589,9 @@ private fun ReaderBody(
                             fun go() { if (dir > 0) goChapter(curIndex + 1, 0f) else goChapter(curIndex - 1, 1f) }
                             val p = pkg
                             val exists = p != null && (curIndex + dir) in p.spine.indices
-                            if (exists && (pt.turnStyle == com.oasisreader.app.ui.TurnStyle.CURL || pt.turnStyle == com.oasisreader.app.ui.TurnStyle.COVER)) {
+                            // 110: when it will ask first, no page turn is started (it would wait under the question)
+                            val asks = exists && !al.active && trans.askBefore(curIndex, curIndex + dir)
+                            if (exists && !asks && (pt.turnStyle == com.oasisreader.app.ui.TurnStyle.CURL || pt.turnStyle == com.oasisreader.app.ui.TurnStyle.COVER)) {
                                 // next chapter: the old page waits on top while it loads, then turns away
                                 captureTurn(dir > 0, tapY) { pt.turnHold = true; go() }
                             } else go()
@@ -687,7 +711,9 @@ private fun ReaderBody(
                             onSummary = { openAi { ai.openChapter(it, fileTitle.ifBlank { title }) } },
                             onStory = { openAi { ai.openStory(it) } },
                             onAsk = { openAi { ai.openAsk(it) } },
-                            translating = trans.on,
+                            translating = trans.on, ahead = trans.ahead,
+                            onAhead = { trans.setAhead(!trans.ahead) },
+                            onAgain = { panel = Panel.NONE; p?.let { trans.again(it.spine.map { s -> s.path }, curIndex) } },
                             onTranslate = {
                                 panel = Panel.NONE
                                 when {
@@ -724,6 +750,8 @@ private fun ReaderBody(
                 showBars = showBars, panel = panel, barColor = barColor, chrome = chrome,
                 readingChrome = readingChrome, cut = cut, title = title,
                 hasBook = p != null, aloud = al.active, aaMenu = aaMenu,
+                translate = if (trans.used && p != null) trans.on else null,
+                onTranslate = { trans.set(!trans.on); reloadHere() },
                 onBack = onBack, onAloud = { if (al.active) al.stop() else requestAloud() },
                 onAaMenu = { aaMenu = it }, onPanel = { panel = it },
                 panelBody = panelBody,

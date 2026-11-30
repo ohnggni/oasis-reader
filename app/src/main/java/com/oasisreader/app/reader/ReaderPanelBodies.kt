@@ -131,6 +131,7 @@ internal fun ColumnScope.NavPanelBody(
     hasBook: Boolean, aloud: Boolean, bookmarkCount: Int, finished: Boolean, canOrigin: Boolean, canAi: Boolean,
     onSummary: () -> Unit, onStory: () -> Unit, onAsk: () -> Unit,
     translating: Boolean, onTranslate: () -> Unit,
+    ahead: Boolean, onAhead: () -> Unit, onAgain: () -> Unit,
     onToc: () -> Unit, onSearch: () -> Unit, onAloud: () -> Unit, onMarks: () -> Unit, onHighlights: () -> Unit,
     onExport: () -> Unit, onFinished: (Boolean) -> Unit, onNext: () -> Unit, onFolder: () -> Unit,
 ) {
@@ -164,6 +165,17 @@ internal fun ColumnScope.NavPanelBody(
                             trailingIcon = { androidx.compose.material3.Switch(checked = translating, onCheckedChange = null) },
                             onClick = { aiMenu = false; onTranslate() },
                         )
+                        if (translating) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { com.oasisreader.app.ui.Text("⏭ 다음 장 미리 번역") },
+                                trailingIcon = { androidx.compose.material3.Switch(checked = ahead, onCheckedChange = null) },
+                                onClick = { onAhead() },
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { com.oasisreader.app.ui.Text("🔁 이 장 다시 번역") },
+                                onClick = { aiMenu = false; onAgain() },
+                            )
+                        }
                     }
                 },
                 onClick = { aiMenu = true },

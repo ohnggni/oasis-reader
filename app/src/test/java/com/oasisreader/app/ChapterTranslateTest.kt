@@ -109,6 +109,8 @@ class ChapterTranslateTest {
             assertTrue(c.complete(s, listOf("A.", "B.")))
             assertFalse(c.complete(s, listOf("A.", "C.")))
             assertTrue(java.io.File(dir, "ai/b1/tr_ko_3.json").isFile)
+            c.remove("b1", 3)
+            assertNull(c.read("b1", 3))
         } finally {
             dir.deleteRecursively()
         }
