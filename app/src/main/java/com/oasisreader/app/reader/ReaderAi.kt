@@ -240,7 +240,7 @@ internal class ReaderAi(
             progress = { n, total -> card = asked.copy(step = "$n/$total") },
         )
         card = asked   // the chapters are done: what is left has no count
-        val story = ChapterSummarizer.storySoFar(earlier.summaries, here, ask, using)
+        val story = ChapterSummarizer.storySoFar(earlier.summaries, here, using, ask)
         val note = if (earlier.left > 0) "요약하지 못한 장 ${earlier.left}개는 빠졌어요" else null
         return Told(place.spine, place.fraction, here.length, story, note).also { told = it }
     }

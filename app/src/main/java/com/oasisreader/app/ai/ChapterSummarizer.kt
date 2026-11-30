@@ -80,7 +80,7 @@ object ChapterSummarizer {
      * summarized first, as 이 장 요약 does.
      */
     suspend fun storySoFar(
-        earlier: List<String>, here: String, ask: suspend (AiPrompt) -> AiReply, lang: TranslateLang = TranslateLang.DEFAULT,
+        earlier: List<String>, here: String, lang: TranslateLang = TranslateLang.DEFAULT, ask: suspend (AiPrompt) -> AiReply,
     ): String {
         if (earlier.isEmpty() && here.isBlank()) throw Failed("아직 읽은 내용이 없습니다")
         val now = if (ChapterText.split(here).size > 1) summarize(here, ask, lang = lang) else here
