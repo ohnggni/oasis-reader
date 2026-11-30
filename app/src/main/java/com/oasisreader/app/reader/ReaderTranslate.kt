@@ -27,6 +27,16 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
+/** 116: how a book is shown — the original, the translation, or 대역 (the translation under each paragraph). */
+internal enum class TrView(val label: String) {
+    ORIGINAL("원문"), TRANSLATED("번역"), PAIR("대역");
+
+    companion object {
+        /** [pair] counts only while translating is [on]; it is kept while off, for the ☰ switch. */
+        fun of(on: Boolean, pair: Boolean) = if (!on) ORIGINAL else if (pair) PAIR else TRANSLATED
+    }
+}
+
 /**
  * 110 번역해서 읽기, per book: the chapter on screen is translated whole and then shown
  * translated (the page is built again); the next chapter is translated meanwhile so it opens
@@ -39,6 +49,10 @@ internal class ReaderTranslate(
 ) {
     var on by mutableStateOf(AiPrefs.of(app).getBoolean(onKey(bookId), false))
         private set
+    /** 116: translating shows 대역. */
+    var pair by mutableStateOf(AiPrefs.of(app).getBoolean(pairKey(bookId), false))
+        private set
+    val view: TrView get() = TrView.of(on, pair)
     /** This book has been read translated before: the 🌏 button is in the top bar. */
     var used by mutableStateOf(AiPrefs.of(app).getBoolean(usedKey(bookId), false))
         private set
@@ -83,6 +97,17 @@ internal class ReaderTranslate(
             running.clear()
             status = null
         }
+    }
+
+    fun changePair(value: Boolean) {
+        pair = value
+        AiPrefs.of(app).edit().putBoolean(pairKey(bookId), value).apply()
+    }
+
+    /** 원문 · 번역 · 대역 picked. */
+    fun show(value: TrView) {
+        if (value != TrView.ORIGINAL) changePair(value == TrView.PAIR)
+        set(value != TrView.ORIGINAL)
     }
 
     /** Another language for this book: its own translations (kept apart), made as the chapters are opened. */
@@ -246,12 +271,13 @@ internal class ReaderTranslate(
         }
     }
 
-    private companion object {
-        const val SEEN = "tr_seen"
-        const val AHEAD = "tr_ahead"
-        const val LAST_LANG = "tr_lang_last"
+    companion object {
+        private const val SEEN = "tr_seen"
+        private const val AHEAD = "tr_ahead"
+        private const val LAST_LANG = "tr_lang_last"
         fun langKey(bookId: String) = "tr_lang_$bookId"
         fun onKey(bookId: String) = "tr_on_$bookId"
+        fun pairKey(bookId: String) = "tr_pair_$bookId"
         fun usedKey(bookId: String) = "tr_used_$bookId"
     }
 }
