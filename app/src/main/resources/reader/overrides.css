@@ -31,14 +31,35 @@ html.dark #content * { background-image: none !important; }
 @keyframes hlflash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px var(--accent); } }
 #content .brk { word-break: break-all !important; }
 /* 116 대역: the translation under its paragraph — paler, a thin grey line before it (the same grey
-   on every page colour; E-INK's muted is black, so there the line tells them apart) */
-#content .og-tr {
-  color: var(--muted) !important;
+   on every page colour; E-INK's muted is black, so there the line tells them apart). On facing
+   pages a paired translation has the right half to itself: no line, the book's own look */
+#content .og-tr { color: var(--muted) !important; }
+html:not(.pairspread) #content .og-tr, html.pairspread #content :not(.og-pair) > .og-tr {
   border-style: solid !important; border-color: rgba(128, 128, 128, .7) !important; border-width: 0 0 0 2px !important;
   padding-left: .7em !important; text-indent: 0 !important;
 }
 /* a list item's translation is not another item: no number or mark of its own */
 #content li.og-tr { display: block !important; }
+/* the box around a block and its translation: nothing by itself (the book's rules for a div do not
+   touch it) */
+#content .og-pair {
+  display: block !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
+  float: none !important; position: static !important; width: auto !important; height: auto !important;
+  max-width: none !important; break-inside: auto !important;
+  text-indent: inherit !important; font-size: inherit !important; line-height: inherit !important;
+}
+/* facing pages: everything keeps to the left half, and a pair reaches over to the right one. Its
+   two columns are as wide as the place the book gives the block on the left, at its two ends, so
+   the translation is indented on its page as the original is on the other */
+html.pairspread #content {
+  margin-left: 0 !important; margin-right: 0 !important; width: auto !important; max-width: none !important;
+  padding-left: 0 !important; padding-right: calc(var(--pair-half) + var(--pair-gap)) !important;
+}
+html.pairspread #content .og-pair {
+  display: grid !important; grid-template-columns: repeat(2, calc(100% - var(--pair-half) - var(--pair-gap))) !important;
+  column-gap: 0 !important; justify-content: space-between !important; align-items: start !important;
+  margin-right: calc(0px - var(--pair-half) - var(--pair-gap)) !important;
+}
 /* text weight: thicken glyph outlines, so single-weight fonts (e.g. Gowun Dodum) work too */
 html[data-w="1"] #content { -webkit-text-stroke: 0.02em currentColor; }
 html[data-w="2"] #content { -webkit-text-stroke: 0.034em currentColor; }

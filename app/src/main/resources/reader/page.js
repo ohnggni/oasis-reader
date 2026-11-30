@@ -10,6 +10,10 @@
   var padL = CFG.padLeft, padR = CFG.padRight;
   var pendingTurn = null, turnTimer = 0, turnY = 0.5;   /* turnY: where the turn was started (0 top .. 1 bottom) */
   var page = 0, total = 1, cols = 1;
+  /* 112/116, set by layout(): the extra side margin of facing pages; 대역 on facing pages (original
+     left, translation right: one column a screen, each .og-pair split in two), its half's width and
+     the gap between the halves; the width laid out for */
+  var edge = 0, pairspread = false, half = 0, middle = 0, laidW = 0;
   var padTop = CFG.padTop, padBottom = CFG.padBottom;
   var noop = function () {};
   /* 110: this page is shown translated */
@@ -97,11 +101,21 @@
   function layout(keepFraction) {
     var f = (keepFraction === undefined) ? fraction() : keepFraction;
     applyInsets();
+    pairspread = paged && spread && TRP;
+    html.classList.toggle('pairspread', pairspread);
+    edge = paged && spread ? 4 : 0;
     if (paged) {
-      cols = spread ? 2 : 1;
+      cols = spread && !pairspread ? 2 : 1;
       /* gutter must be left + right margin so one page step is exactly one screen */
-      var L = padL + (cols === 2 ? 4 : 0), R = padR + (cols === 2 ? 4 : 0);
+      var L = padL + edge, R = padR + edge;
       var gap = L + R;
+      laidW = W();
+      if (pairspread) {
+        /* the halves are as wide, and as far apart, as the two columns of facing pages */
+        middle = gap; half = (laidW - L - R - gap) / 2;
+        html.style.setProperty('--pair-half', half + 'px');
+        html.style.setProperty('--pair-gap', middle + 'px');
+      }
       book.style.padding = padTop + 'px ' + R + 'px ' + padBottom + 'px ' + L + 'px';
       book.style.columnGap = gap + 'px';
       book.style.columnWidth = ((W() - L - R - (cols - 1) * gap) / cols) + 'px';
@@ -335,7 +349,9 @@
   allBtn.textContent = paged ? '쪽 전체' : '화면 전체';
   allBtn.addEventListener('click', function (e) {
     e.preventDefault();
-    var a = pageStart(), z = pageEnd();
+    var a = pageStart(false), z = pageEnd(false);
+    /* 116: facing 대역 takes the original's side; the translation's when only it runs onto this page */
+    if (pairspread && (!a || !z)) { a = pageStart(true); z = pageEnd(true); }
     if (!a || !z || a.compareBoundaryPoints(Range.START_TO_START, z) >= 0) return;
     window.getSelection().setBaseAndExtent(a.startContainer, a.startOffset, z.startContainer, z.startOffset);
   });
@@ -659,23 +675,38 @@
      made forward. Called when the selection is used (a colour, 찾아보기, 여기서 시작, 복사), never
      while it is being made: the page can not tell whether a handle is still held, and changing the
      selection under it pulls against the web view (the page itself is held by holdPage). */
-  function pageEnd() {
-    var x = W() - padR - (cols === 2 ? 4 : 0) - 1, found = null;
+  /* a letter of the book under a point. Facing 대역: only one on this screen and on the side asked
+     for ([tr]: the translation's) — over a blank half the web view answers with some other place */
+  function pageLetter(r, tr) {
+    if (!r || r.startContainer.nodeType !== 3 || !content.contains(r.startContainer)) return false;
+    if (!pairspread) return true;
+    var n = r.startContainer, g = document.createRange();
+    if (inTr(n) !== tr) return false;
+    /* by the letters beside it: a caret at a column's first line may be boxed at the one before */
+    for (var i = Math.max(0, r.startOffset - 1); i <= r.startOffset && i < n.nodeValue.length; i++) {
+      g.setStart(n, i); g.setEnd(n, i + 1);
+      var at = g.getClientRects()[0];
+      if (at && at.width > 0 && at.left >= -1 && at.left < W()) return true;
+    }
+    return false;
+  }
+  function pageEnd(tr) {
+    var x = (pairspread && !tr ? padL + edge + half : W() - padR - edge) - 1, found = null;
     bar.style.visibility = strip.style.visibility = 'hidden';   /* they lie over the last lines */
     for (var y = window.innerHeight - padBottom - 1; y > padTop && !found; y -= 8) {
       var r = document.caretRangeFromPoint(x, y);
-      if (r && r.startContainer.nodeType === 3 && content.contains(r.startContainer)) found = r;
+      if (pageLetter(r, tr)) found = r;
     }
     bar.style.visibility = strip.style.visibility = '';
     return found;
   }
   /* 115: the first letter on screen (the counterpart of pageEnd, from the top left) */
-  function pageStart() {
-    var x = padL + 1, h = window.innerHeight - padBottom, found = null;
+  function pageStart(tr) {
+    var x = (pairspread ? padL + edge + (tr ? half + middle : 0) : padL) + 1, h = window.innerHeight - padBottom, found = null;
     bar.style.visibility = strip.style.visibility = 'hidden';
     for (var y = padTop + 1; y < h && !found; y += 8) {
       var r = document.caretRangeFromPoint(x, y);
-      if (r && r.startContainer.nodeType === 3 && content.contains(r.startContainer)) found = r;
+      if (pageLetter(r, tr)) found = r;
     }
     bar.style.visibility = strip.style.visibility = '';
     return found;
@@ -691,7 +722,7 @@
     if (!rs.length || rs[0].left < 0 || rs[0].left >= w - 0.5) return;
     for (var i = 1; i < rs.length && !past; i++) past = rs[i].width > 0.5 && rs[i].left >= w - 0.5;
     if (!past) return;
-    var end = pageEnd();
+    var end = pageEnd(inTr(r.startContainer));
     if (!end || r.comparePoint(end.startContainer, end.startOffset) < 0) return;
     if (sel.focusNode === end.startContainer && sel.focusOffset === end.startOffset) return;
     sel.extend(end.startContainer, end.startOffset);
@@ -1004,6 +1035,7 @@
     return null;
   }
 
+  var kept = null;   /* 116: { at, page }: the words the view was last changed at, until the page turns */
   window.Reader = {
     next: function () {
       if (atEnd()) { if (CFG.hasNext) bridge.edge(1, turnY); turnY = 0.5; return; }
@@ -1030,7 +1062,19 @@
       } else if (popOpen()) closePop();
     },
     setWeight: function (w) { html.setAttribute('data-w', String(w || 0)); },
-    setSpread: function (on) { if (spread === !!on) return; var f = fraction(); spread = !!on; layout(f); },
+    setSpread: function (on) {
+      if (spread === !!on) return;
+      /* 116: facing 대역 and the one-page one differ in length: open at the same words (by the
+         fraction, as ever, when the window itself is changing size: nothing can be measured then) */
+      var words = TRP && paged && Math.abs(W() - laidW) < 0.5;
+      if (words) { if (pendingTurn !== null) commitTurn(); stopSlide(); }
+      var at = words ? (kept && kept.page === page ? kept.at : placeRange()) : null, f = fraction();
+      if (at) { focusId = null; anchorId = null; }
+      spread = !!on; layout(f);
+      var r = at ? at.getClientRects()[0] : null;
+      if (r) { go(Math.floor((r.left + book.scrollLeft + 1) / W())); kept = { at: at, page: page }; }
+      if (tts && tts[ttsNow]) ttsPaint(ttsNow);
+    },
     setFontFamily: function (stack, href) {
       var f = fraction();
       if (href && !document.querySelector('link[data-font="' + href + '"]')) {
@@ -1132,11 +1176,13 @@
     /* a few words from the top of the page on screen (bookmark label) */
     pageText: function () {
       try {
-        var r = document.caretRangeFromPoint(padL + 6, padTop + 14);
+        /* 116: facing 대역 names it by the original's words */
+        var r = pairspread ? pageStart(false) || pageStart(true) : document.caretRangeFromPoint(padL + 6, padTop + 14);
         var start = r && content.contains(r.startContainer) ? r.startContainer : null;
+        var origOnly = pairspread && !!start && !inTr(start);
         var w = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null), n, out = '';
         if (start) { w.currentNode = start; out = (start.nodeType === 3 ? start.nodeValue.slice(r.startOffset) : ''); }
-        while (out.replace(/\s+/g, ' ').trim().length < 70 && (n = w.nextNode())) out += n.nodeValue;
+        while (out.replace(/\s+/g, ' ').trim().length < 70 && (n = w.nextNode())) if (!(origOnly && inTr(n))) out += n.nodeValue;
         return out.replace(/\s+/g, ' ').trim().slice(0, 70);
       } catch (e) { return ''; }
     },
@@ -1230,6 +1276,7 @@
     var box = el;
     var blocks = 'aside, li, p, dd, div, section, blockquote, td';
     if (!el.matches(blocks) || (el.textContent || '').trim().length < 2) box = el.closest(blocks) || el.parentNode || el;
+    if (box.classList.contains('og-pair')) box = box.firstChild;   /* 116: the original, not the pair */
     if ((box.textContent || '').trim().length < 2) return null;
     var c = box.cloneNode(true);
     c.querySelectorAll('script, style').forEach(function (x) { x.remove(); });
@@ -1548,6 +1595,21 @@
       e.style.setProperty('margin-right', '0', 'important');
       if (cs.display === 'inline') e.style.setProperty('display', 'block', 'important');
     }
+  })();
+  /* 116 대역: a block and its translation go into a box of their own, which facing pages split
+     into two halves (CSS, html.pairspread); anywhere else the box changes nothing. It has no text
+     of its own, so places stay the original's. After the passes above, which look at blocks. List
+     items, table cells, terms and captions stay as they are. */
+  (function wrapPairs() {
+    if (!TRP) return;
+    [].forEach.call(content.querySelectorAll('.og-tr'), function (t) {
+      if (/^(LI|TD|TH|DT|DD|CAPTION|FIGCAPTION)$/i.test(t.tagName)) return;
+      var b = t.previousSibling, box = document.createElement('div');
+      box.className = 'og-pair';
+      b.parentNode.insertBefore(box, b);
+      box.appendChild(b);
+      box.appendChild(t);
+    });
   })();
   layout(CFG.start);
   /* the app may go on from here (read aloud continues into this chapter) */
