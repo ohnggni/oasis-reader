@@ -133,6 +133,7 @@ private fun ReaderBody(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var panel by remember { mutableStateOf(Panel.NONE) }
     var aaMenu by remember { mutableStateOf(false) }          // 90: Aa's small menu
+    var trMenu by remember { mutableStateOf(false) }          // 116: 🌏's small menu
     val lastAa = remember { arrayOf(Panel.TEXT) }             // the card keeps its panel while it slides away
     var brightness by remember { mutableFloatStateOf(prefs.brightness) }
     var weight by remember { mutableIntStateOf(prefs.weight) }
@@ -228,15 +229,15 @@ private fun ReaderBody(
         val t = target ?: return@LaunchedEffect
         val p = pkg ?: return@LaunchedEffect
         val paths = p.spine.map { it.path }
-        // a search hit or a highlight is found in the original's words
-        if (trans.on && (t.find != null || t.focus != null)) {
+        // a search hit or a highlight is found in the original's words (116: 대역 shows them)
+        if (trans.view == TrView.TRANSLATED && (t.find != null || t.focus != null)) {
             trans.set(false)
             com.oasisreader.app.ui.Notice.show(context, "원문으로 바꿨습니다")
         }
         state = LoadState.Loading
         state = try {
             val tr = trans.forPage(paths, t.index)
-            val ready = buildChapterPage(store, db, fonts, prefs, bookId, p, t, fontHref = ::fontHref, tr = tr) {
+            val ready = buildChapterPage(store, db, fonts, prefs, bookId, p, t, fontHref = ::fontHref, tr = tr, pair = trans.pair) {
                 PageInputs(
                     paged = viewMode() == ReaderMode.PAGE, fontPx = fontPx, lineHeight = lineHeight,
                     padTop = padTop, padBottom = padBottom, padLeft = padLeft, padRight = padRight,
@@ -255,11 +256,11 @@ private fun ReaderBody(
         }
     }
 
-    LaunchedEffect(barsVisible, barsShownAt, panel, menuOpen, tocOpen, hlListOpen, autoHide, aaMenu, state is LoadState.Ready) {
+    LaunchedEffect(barsVisible, barsShownAt, panel, menuOpen, tocOpen, hlListOpen, autoHide, aaMenu, trMenu, state is LoadState.Ready) {
         // Aa's menu goes with the bars, so it does not pop up again with them (2.10.x)
-        if (!barsVisible) aaMenu = false
+        if (!barsVisible) { aaMenu = false; trMenu = false }
         if (!autoHide || !barsVisible || state !is LoadState.Ready) return@LaunchedEffect
-        if (panel != Panel.NONE || menuOpen || tocOpen || hlListOpen || aaMenu) return@LaunchedEffect
+        if (panel != Panel.NONE || menuOpen || tocOpen || hlListOpen || aaMenu || trMenu) return@LaunchedEffect
         delay(2_500)
         barsVisible = false
     }
@@ -302,10 +303,10 @@ private fun ReaderBody(
 
     // 110: a chapter not translated yet asks first ([TranslateNextDialog]); reading aloud it goes on in the original
     var trGo by remember { mutableStateOf<Target?>(null) }
-    fun goChapter(index: Int, start: Float = 0f, anchor: String? = null) {
+    fun goTarget(t: Target) {
         val p = pkg ?: return
+        val index = t.index
         if (index !in p.spine.indices) return
-        val t = Target(index, start, anchor)
         if (!trans.askBefore(curIndex, index)) { target = t; return }
         val from = curIndex
         scope.launch {
@@ -320,6 +321,9 @@ private fun ReaderBody(
             }
         }
     }
+    fun goChapter(index: Int, start: Float = 0f, anchor: String? = null) = goTarget(Target(index, start, anchor))
+    /** A search hit or a highlight: 번역 turns to the original for it; 대역 stays, so it may have to ask. */
+    fun goFound(t: Target) { if (trans.view == TrView.TRANSLATED) target = t else goTarget(t) }
     trGo?.let { t ->
         TranslateNextDialog(
             onTranslate = { trGo = null; target = t },
@@ -444,7 +448,7 @@ private fun ReaderBody(
     fun toggleBookmark() = toggleBookmarkHere(hereMark, bookId, curIndex, curFraction, db, scope, context, webView)
     ReaderSearchMarkDialogs(
         findOpen = findOpen, findState = findState, store = store, bookId = bookId, pkg = pkg,
-        onFindPick = { h, q -> findOpen = false; panel = Panel.NONE; target = Target(h.spineIndex, h.fraction, find = q, findNth = h.nth) },
+        onFindPick = { h, q -> findOpen = false; panel = Panel.NONE; goFound(Target(h.spineIndex, h.fraction, find = q, findNth = h.nth)) },
         onFindDismiss = { findOpen = false },
         marksOpen = marksOpen, bookmarks = bookmarks,
         onMarkPick = { b -> marksOpen = false; panel = Panel.NONE; goChapter(b.spineIndex, b.fraction) },
@@ -476,12 +480,21 @@ private fun ReaderBody(
         onPick = { l -> ansLangOpen = false; aiReopen++; ai.changeLang(l) },
         onDismiss = { ansLangOpen = false; aiReopen++ },
     )
-    // 110: the first time it is turned on, what it does and costs
-    var trAsk by remember { mutableStateOf(false) }
-    if (trAsk) TranslateFirstDialog(
-        onYes = { trAsk = false; trans.set(true); reloadHere() },
-        onNo = { trAsk = false },
-    )
+    // 110: the first time it is turned on, what it does and costs (the view picked waits for it)
+    var trAsk by remember { mutableStateOf<TrView?>(null) }
+    trAsk?.let { v ->
+        TranslateFirstDialog(
+            onYes = { trAsk = null; trans.show(v); reloadHere() },
+            onNo = { trAsk = null },
+        )
+    }
+    fun pickView(v: TrView) {
+        when {
+            v == trans.view -> {}
+            v != TrView.ORIGINAL && !trans.seen() -> trAsk = v
+            else -> { trans.show(v); reloadHere() }
+        }
+    }
 
     var exportOpen by remember { mutableStateOf(false) }
     if (exportOpen) com.oasisreader.app.ui.HighlightExportDialog(bookId) { exportOpen = false }
@@ -737,11 +750,8 @@ private fun ReaderBody(
                             onAgain = { panel = Panel.NONE; p?.let { trans.again(it.spine.map { s -> s.path }, curIndex) } },
                             onTranslate = {
                                 panel = Panel.NONE
-                                when {
-                                    trans.on -> { trans.set(false); reloadHere() }
-                                    !trans.seen() -> trAsk = true
-                                    else -> { trans.set(true); reloadHere() }
-                                }
+                                // the switch turns on the way it was last: 번역 or 대역
+                                pickView(TrView.of(!trans.on, trans.pair))
                             },
                             onToc = { panel = Panel.NONE; tocOpen = true },
                             onSearch = { findOpen = true },
@@ -771,8 +781,8 @@ private fun ReaderBody(
                 showBars = showBars, panel = panel, barColor = barColor, chrome = chrome,
                 readingChrome = readingChrome, cut = cut, title = title,
                 hasBook = p != null, aloud = al.active, aaMenu = aaMenu,
-                translate = if (trans.used && p != null) trans.on else null,
-                onTranslate = { trans.set(!trans.on); reloadHere() },
+                trView = if (trans.used && p != null) trans.view else null,
+                trMenu = trMenu, onTrMenu = { trMenu = it }, onTrView = ::pickView,
                 onBack = onBack, onAloud = { if (al.active) al.stop() else requestAloud() },
                 onAaMenu = { aaMenu = it }, onPanel = { panel = it },
                 panelBody = panelBody,
@@ -856,7 +866,7 @@ private fun ReaderBody(
         hlListOpen = hlListOpen, bookId = bookId, db = db,
         onHlPick = { h ->
             hlListOpen = false
-            target = Target(h.spineIndex, 0f, focus = h.id)
+            goFound(Target(h.spineIndex, 0f, focus = h.id))
         },
         onHlDismiss = { hlListOpen = false },
         viewerFile = viewerFile, onViewerClose = { viewerFile = null },
