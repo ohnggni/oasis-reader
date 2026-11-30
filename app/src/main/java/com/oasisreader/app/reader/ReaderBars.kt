@@ -49,7 +49,7 @@ internal fun ReaderTopBar(
     showBars: Boolean, panel: Panel, barColor: Color, chrome: Color,
     readingChrome: ReadingChrome, cut: CutoutRoom, title: String,
     hasBook: Boolean, aloud: Boolean, aaMenu: Boolean,
-    translate: Boolean? = null, onTranslate: () -> Unit = {},   // 110: 🌐 번역 ↔ 원문 (null: never used on this book)
+    translate: Boolean? = null, onTranslate: () -> Unit = {},   // 110: 🌏 번역 ↔ 원문 (null: never used on this book)
     onBack: () -> Unit, onAloud: () -> Unit, onAaMenu: (Boolean) -> Unit, onPanel: (Panel) -> Unit,
     panelBody: @Composable ColumnScope.(Panel) -> Unit,
 ) {
@@ -76,7 +76,7 @@ internal fun ReaderTopBar(
                     // 90: 🎧 소리 내 읽기 · Aa 보기 (부메뉴 → 아래 카드) · ☰ 이동 — three roomy buttons
                     val on = MaterialTheme.colorScheme.primary
                     if (translate != null) IconButton(onClick = onTranslate) {
-                        EmojiText("🌐", fontSize = 20.sp, color = if (translate) on else chrome, modifier = Modifier.alpha(if (translate) 1f else 0.45f))
+                        EmojiText("🌏", fontSize = 20.sp, color = if (translate) on else chrome, modifier = Modifier.alpha(if (translate) 1f else 0.45f))
                     }
                     if (hasBook) IconButton(onClick = onAloud) {
                         EmojiText("🎧", fontSize = 20.sp, color = if (aloud) on else chrome)

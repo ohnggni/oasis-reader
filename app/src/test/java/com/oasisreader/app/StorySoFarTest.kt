@@ -110,7 +110,7 @@ class StorySoFarTest {
         assertEquals("줄거리", out)
         assertEquals(listOf(ChapterSummarizer.story(listOf("가", "나"), "지금")), asked)
         assertEquals("[앞부분 요약]\n가\n\n나\n\n[지금 장에서 읽은 데까지]\n지금", asked[0].user)
-        for (word in listOf("한국어", "5~10문장", "짐작", "머리말", "주어진 글의 내용만", "읽은 데까지")) assertTrue(word, word in asked[0].system)
+        for (word in listOf("한국어", "5-10문장", "짐작", "머리말", "주어진 글의 내용만", "읽은 데까지")) assertTrue(word, word in asked[0].system)
         assertEquals("[지금 장에서 읽은 데까지]\n첫 장", ChapterSummarizer.story(emptyList(), "첫 장").user)
         assertEquals("[앞부분 요약]\n가", ChapterSummarizer.story(listOf("가"), "").user)
     }

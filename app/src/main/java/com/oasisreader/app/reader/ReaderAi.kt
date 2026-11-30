@@ -58,6 +58,23 @@ internal class ReaderAi(
     private var told: Told? = null
     private val cache = SummaryCache(app.filesDir)
 
+    /** The language 요약 · 줄거리 · 묻기 answer in (per book; a new book starts with the last one chosen). */
+    var lang by mutableStateOf(
+        com.oasisreader.app.ai.TranslateLang.of(AiPrefs.of(app).getString("ans_lang_$bookId", null))
+            ?: com.oasisreader.app.ai.TranslateLang.of(AiPrefs.of(app).getString("ans_lang_last", null))
+            ?: com.oasisreader.app.ai.TranslateLang.DEFAULT,
+    )
+        private set
+    /** The language of the work running now (a change meanwhile does not mix them). */
+    private var using = lang
+
+    fun changeLang(value: com.oasisreader.app.ai.TranslateLang) {
+        if (value == lang) return
+        lang = value
+        told = null
+        AiPrefs.of(app).edit().putString("ans_lang_$bookId", value.code).putString("ans_lang_last", value.code).apply()
+    }
+
     /** 이 장 요약: shows the kept summary of this chapter; asks for one only when there is none. */
     fun openChapter(place: Place, title: String) {
         job?.cancel()
@@ -146,6 +163,7 @@ internal class ReaderAi(
         }
         val config = AiPrefs.active(app) ?: return fail("AI 연결이 꺼져 있습니다")
         if (config.model.isBlank()) return fail("AI 연결에 모델이 없습니다")
+        using = lang
         try {
             when (asked.kind) {
                 Kind.CHAPTER -> chapter(asked, config)
@@ -170,6 +188,7 @@ internal class ReaderAi(
         val summary = ChapterSummarizer.summarize(
             text, asker(config),
             progress = { n, total -> card = asked.copy(step = "$n/$total") },
+            lang = using,
         )
         keep(spine, config, summary)
         card = asked.copy(busy = false, text = summary)
@@ -188,7 +207,7 @@ internal class ReaderAi(
         val story = told?.takeIf { it.covers(place) && BookQuestion.reaches(it.chars, here.length) }
             ?: if (place.spine > 0 || BookQuestion.isCut(here)) tell(asked, config, confirmed, here) ?: return else null
         if (story?.story.isNullOrBlank() && here.isBlank()) throw ChapterSummarizer.Failed("아직 읽은 내용이 없습니다")
-        val reply = asker(config)(BookQuestion.prompt(story?.story.orEmpty(), here, asked.talk, question))
+        val reply = asker(config)(BookQuestion.prompt(story?.story.orEmpty(), here, asked.talk, question, using))
         val turn = BookQuestion.Turn(question, BookQuestion.answer(reply))
         card = asked.copy(busy = false, asking = null, talk = asked.talk + turn, note = story?.note)
     }
@@ -216,12 +235,12 @@ internal class ReaderAi(
         val earlier = StorySoFar.fill(
             plan,
             text = { words(place, it) },
-            make = { ChapterSummarizer.summarize(it, ask) },
+            make = { ChapterSummarizer.summarize(it, ask, lang = using) },
             keep = { spine, summary -> keep(spine, config, summary) },
             progress = { n, total -> card = asked.copy(step = "$n/$total") },
         )
         card = asked   // the chapters are done: what is left has no count
-        val story = ChapterSummarizer.storySoFar(earlier.summaries, here, ask)
+        val story = ChapterSummarizer.storySoFar(earlier.summaries, here, ask, using)
         val note = if (earlier.left > 0) "요약하지 못한 장 ${earlier.left}개는 빠졌어요" else null
         return Told(place.spine, place.fraction, here.length, story, note).also { told = it }
     }
@@ -238,13 +257,13 @@ internal class ReaderAi(
         runCatching { ChapterText.of(File(store.contentDir(bookId), place.paths[spine]).readText()) }.getOrNull()
     }
 
-    private suspend fun kept(spine: Int): String? = withContext(Dispatchers.IO) { cache.read(bookId, spine)?.text }
+    private suspend fun kept(spine: Int): String? = withContext(Dispatchers.IO) { cache.read(bookId, spine, using)?.text }
 
     /** A summary that has been paid for is written even if the card is closed just then. */
     private suspend fun keep(spine: Int, config: AiConfig, summary: String) {
         withContext(NonCancellable + Dispatchers.IO) {
             // not keeping it is no reason to hide it
-            runCatching { cache.write(bookId, spine, SummaryCache.Saved(config.model, summary)) }
+            runCatching { cache.write(bookId, spine, SummaryCache.Saved(config.model, summary), using) }
         }
     }
 }

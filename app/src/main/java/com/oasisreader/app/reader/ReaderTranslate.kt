@@ -39,7 +39,7 @@ internal class ReaderTranslate(
 ) {
     var on by mutableStateOf(AiPrefs.of(app).getBoolean(onKey(bookId), false))
         private set
-    /** This book has been read translated before: the 🌐 button is in the top bar. */
+    /** This book has been read translated before: the 🌏 button is in the top bar. */
     var used by mutableStateOf(AiPrefs.of(app).getBoolean(usedKey(bookId), false))
         private set
     /** 다음 장 미리 번역 (all books, off at first): only ever the one chapter after the one on screen. */
@@ -261,7 +261,7 @@ internal class ReaderTranslate(
 internal fun TranslateFirstDialog(onYes: () -> Unit, onNo: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onNo,
-        title = { com.oasisreader.app.ui.Text("🌐 번역해서 읽기") },
+        title = { com.oasisreader.app.ui.Text("🌏 번역해서 읽기") },
         text = {
             com.oasisreader.app.ui.Text(
                 "AI 연결의 유료 API로 장 단위로 번역해요. 요금은 서비스와 모델마다 다르니, 반드시 AI 연결의 사용량과 서비스 콘솔의 지출을 확인하면서 쓰세요.\n\n" +
@@ -287,10 +287,12 @@ internal fun TranslateNextDialog(onTranslate: () -> Unit, onOriginal: () -> Unit
 
 /** 110: the language this book is translated into. */
 @androidx.compose.runtime.Composable
-internal fun TranslateLangDialog(current: TranslateLang, onPick: (TranslateLang) -> Unit, onDismiss: () -> Unit) {
+internal fun TranslateLangDialog(
+    current: TranslateLang, onPick: (TranslateLang) -> Unit, onDismiss: () -> Unit, title: String = "번역 언어",
+) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { com.oasisreader.app.ui.Text("번역 언어") },
+        title = { com.oasisreader.app.ui.Text(title) },
         text = {
             androidx.compose.foundation.layout.Column {
                 for (l in TranslateLang.entries) {

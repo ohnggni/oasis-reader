@@ -5,17 +5,18 @@ object ChapterSummarizer {
     /** An answer that cannot be shown; the message is the short Korean reason. */
     class Failed(message: String, val refused: Boolean = false) : Exception(message)
 
-    private const val RULES =
-        "한국어로, 주어진 글의 내용만 요약합니다. 이 뒤에 이어질 내용을 짐작하거나 덧붙이지 않습니다. " +
+    /** [lang]: the language the answer is written in (per book, ✨ AI › 답 언어). */
+    fun rules(lang: TranslateLang) =
+        "${lang.label}로, 주어진 글의 내용만 요약합니다. 이 뒤에 이어질 내용을 짐작하거나 덧붙이지 않습니다. " +
             "3~6문장으로, 등장인물과 사건을 중심으로 씁니다. 머리말이나 인사말 없이 요약만 씁니다."
 
-    fun whole(text: String) = AiPrompt("책의 한 장을 요약합니다. $RULES", text)
+    fun whole(text: String, lang: TranslateLang = TranslateLang.DEFAULT) = AiPrompt("책의 한 장을 요약합니다. ${rules(lang)}", text)
 
-    fun piece(text: String, number: Int, total: Int) =
-        AiPrompt("책의 한 장을 ${total}조각으로 나눈 것 가운데 ${number}번째 조각을 요약합니다. $RULES", text)
+    fun piece(text: String, number: Int, total: Int, lang: TranslateLang = TranslateLang.DEFAULT) =
+        AiPrompt("책의 한 장을 ${total}조각으로 나눈 것 가운데 ${number}번째 조각을 요약합니다. ${rules(lang)}", text)
 
-    fun combine(parts: List<String>) = AiPrompt(
-        "책의 한 장을 차례대로 나눠 요약한 글들을 하나의 요약으로 합칩니다. $RULES",
+    fun combine(parts: List<String>, lang: TranslateLang = TranslateLang.DEFAULT) = AiPrompt(
+        "책의 한 장을 차례대로 나눠 요약한 글들을 하나의 요약으로 합칩니다. ${rules(lang)}",
         parts.mapIndexed { i, p -> "[${i + 1}]\n$p" }.joinToString("\n\n"),
     )
 
@@ -28,16 +29,17 @@ object ChapterSummarizer {
         text: String,
         ask: suspend (AiPrompt) -> AiReply,
         progress: (Int, Int) -> Unit = { _, _ -> },
+        lang: TranslateLang = TranslateLang.DEFAULT,
     ): String {
         val pieces = ChapterText.split(text)
-        if (pieces.size == 1) return answer(ask(whole(pieces[0])))
+        if (pieces.size == 1) return answer(ask(whole(pieces[0], lang)))
         val total = pieces.size + 1
         val parts = pieces.mapIndexed { i, p ->
             progress(i + 1, total)
-            answer(ask(piece(p, i + 1, pieces.size)))
+            answer(ask(piece(p, i + 1, pieces.size, lang)))
         }
         progress(total, total)
-        return answer(ask(combine(parts)))
+        return answer(ask(combine(parts, lang)))
     }
 
     // ── 여기까지 줄거리 ──
@@ -46,19 +48,19 @@ object ChapterSummarizer {
     const val GROUP = 40
 
     // a model may know the book: what it knows beyond the given text would give the story away
-    private const val SO_FAR =
-        "한국어로, 주어진 글의 내용만 씁니다. 이 책에 대해 알고 있는 다른 내용을 쓰지 않고, " +
+    fun soFar(lang: TranslateLang) =
+        "${lang.label}로, 주어진 글의 내용만 씁니다. 주어진 글에 대해 알고 있는 다른 내용을 쓰지 않고, " +
             "이 뒤에 이어질 내용을 짐작하거나 덧붙이지 않습니다. " +
-            "5~10문장으로, 등장인물과 사건을 중심으로 씁니다. 머리말이나 인사말 없이 줄거리만 씁니다."
+            "5-10문장으로, 등장인물과 사건을 중심으로 씁니다. 머리말이나 인사말 없이 줄거리만 씁니다."
 
-    fun shorten(summaries: List<String>) = AiPrompt(
-        "책의 장 요약들을 차례대로 받아 하나의 줄거리로 줄입니다. $SO_FAR",
+    fun shorten(summaries: List<String>, lang: TranslateLang = TranslateLang.DEFAULT) = AiPrompt(
+        "책의 장 요약들을 차례대로 받아 하나의 줄거리로 줄입니다. ${soFar(lang)}",
         summaries.joinToString("\n\n"),
     )
 
     /** [earlier]: summaries of what came before, in order. [here]: the current chapter up to the reader's place. */
-    fun story(earlier: List<String>, here: String) = AiPrompt(
-        "책의 처음부터 지금 읽은 데까지의 줄거리를 씁니다. $SO_FAR",
+    fun story(earlier: List<String>, here: String, lang: TranslateLang = TranslateLang.DEFAULT) = AiPrompt(
+        "책의 처음부터 지금 읽은 데까지의 줄거리를 씁니다. ${soFar(lang)}",
         listOfNotNull(
             earlier.takeIf { it.isNotEmpty() }?.let { "[앞부분 요약]\n" + it.joinToString("\n\n") },
             here.takeIf { it.isNotBlank() }?.let { "[지금 장에서 읽은 데까지]\n$it" },
@@ -77,12 +79,14 @@ object ChapterSummarizer {
      * than [GROUP] summaries are shortened group by group first; a long current chapter is
      * summarized first, as 이 장 요약 does.
      */
-    suspend fun storySoFar(earlier: List<String>, here: String, ask: suspend (AiPrompt) -> AiReply): String {
+    suspend fun storySoFar(
+        earlier: List<String>, here: String, ask: suspend (AiPrompt) -> AiReply, lang: TranslateLang = TranslateLang.DEFAULT,
+    ): String {
         if (earlier.isEmpty() && here.isBlank()) throw Failed("아직 읽은 내용이 없습니다")
-        val now = if (ChapterText.split(here).size > 1) summarize(here, ask) else here
+        val now = if (ChapterText.split(here).size > 1) summarize(here, ask, lang = lang) else here
         var parts = earlier
-        while (parts.size > GROUP) parts = groups(parts).map { answer(ask(shorten(it))) }
-        return answer(ask(story(parts, now)))
+        while (parts.size > GROUP) parts = groups(parts).map { answer(ask(shorten(it, lang))) }
+        return answer(ask(story(parts, now, lang)))
     }
 
     private fun answer(r: AiReply): String = when {

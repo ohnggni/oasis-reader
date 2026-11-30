@@ -62,6 +62,28 @@ class ChapterTranslateTest {
         assertTrue(TranslateLang.FR.sameAsBook("fr_FR", "C'était une nuit sombre et orageuse."))
     }
 
+    @Test fun summariesAndAnswersFollowTheirLanguage() {
+        assertTrue(com.oasisreader.app.ai.ChapterSummarizer.whole("x", TranslateLang.EN).system.contains("영어로, 주어진 글의 내용만 요약합니다"))
+        assertTrue(com.oasisreader.app.ai.ChapterSummarizer.story(emptyList(), "x", TranslateLang.JA).system.contains("일본어로, 주어진 글의 내용만 씁니다. 주어진 글에 대해"))
+        val q = com.oasisreader.app.ai.BookQuestion.prompt("", "x", emptyList(), "누구?", TranslateLang.FR).system
+        assertTrue(q.startsWith("읽는 사람의 질문에 답합니다. 프랑스어로,"))
+        assertTrue(com.oasisreader.app.ai.ChapterSummarizer.whole("x").system.contains("한국어로,"))
+    }
+
+    @Test fun summariesAreKeptPerLanguage() {
+        val dir = Files.createTempDirectory("sum").toFile()
+        try {
+            val c = com.oasisreader.app.ai.SummaryCache(dir)
+            c.write("b", 2, com.oasisreader.app.ai.SummaryCache.Saved("m", "요약"))
+            c.write("b", 2, com.oasisreader.app.ai.SummaryCache.Saved("m", "summary"), TranslateLang.EN)
+            assertEquals("요약", c.read("b", 2)?.text)
+            assertEquals("summary", c.read("b", 2, TranslateLang.EN)?.text)
+            assertTrue(java.io.File(dir, "ai/b/sum_2.txt").isFile)   // the old name stays for Korean
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun theRulesNameTheLanguage() {
         val ko = ChapterTranslator.rules(TranslateLang.KO)
         assertTrue(ko.startsWith("한국어로 번역합니다."))

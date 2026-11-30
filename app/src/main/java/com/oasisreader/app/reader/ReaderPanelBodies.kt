@@ -133,6 +133,7 @@ internal fun ColumnScope.NavPanelBody(
     translating: Boolean, onTranslate: () -> Unit,
     ahead: Boolean, onAhead: () -> Unit, onAgain: () -> Unit,
     langLabel: String, onLang: () -> Unit,
+    answerLabel: String = "", onAnswerLang: () -> Unit = {},
     reopenAi: Int = 0,   // 110: changed after the language is picked — ✨ AI's menu opens again (to turn it on)
     onToc: () -> Unit, onSearch: () -> Unit, onAloud: () -> Unit, onMarks: () -> Unit, onHighlights: () -> Unit,
     onExport: () -> Unit, onFinished: (Boolean) -> Unit, onNext: () -> Unit, onFolder: () -> Unit,
@@ -154,26 +155,32 @@ internal fun ColumnScope.NavPanelBody(
         add(T(if (finished) "↩️" else "✅", if (finished) "읽음 취소" else "다 읽음") { onFinished(finished) })
         add(T("⏭️", "다음 권", onNext))
         if (canOrigin) add(T("📂", "있던 폴더", onFolder))
-        // ✨ AI: only with a key saved, on an EPUB or text book
+        // ✨ AI/번역: only with a key saved, on an EPUB or text book
         if (canAi) add(
             com.oasisreader.app.ui.PanelTile(
-                "✨", "AI",
+                "✨", "AI/번역",
                 menu = {
                     com.oasisreader.app.ui.OgMenu(expanded = aiMenu, onDismissRequest = { aiMenu = false }) {
+                        // AI: the language the answers are written in, first
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { com.oasisreader.app.ui.Text("🔤 답 언어 · $answerLabel") },
+                            onClick = { aiMenu = false; onAnswerLang() },
+                        )
                         for ((label, open) in listOf("이 장 요약" to onSummary, "여기까지 줄거리" to onStory, "묻기" to onAsk)) {
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { com.oasisreader.app.ui.Text(label) },
                                 onClick = { aiMenu = false; open() },
                             )
                         }
-                        // 110 번역해서 읽기 (this book)
+                        // 110 번역해서 읽기 (this book) — apart from the AI answers above
+                        androidx.compose.material3.HorizontalDivider()
                         // the language first: what it is translated into is chosen before it is turned on
                         androidx.compose.material3.DropdownMenuItem(
                             text = { com.oasisreader.app.ui.Text("🔤 번역 언어 · $langLabel") },
                             onClick = { aiMenu = false; onLang() },
                         )
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { com.oasisreader.app.ui.Text("🌐 번역해서 읽기") },
+                            text = { com.oasisreader.app.ui.Text("🌏 번역해서 읽기") },
                             trailingIcon = { androidx.compose.material3.Switch(checked = translating, onCheckedChange = null) },
                             onClick = { aiMenu = false; onTranslate() },
                         )

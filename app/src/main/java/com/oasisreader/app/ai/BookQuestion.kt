@@ -7,14 +7,14 @@ object BookQuestion {
     /** The last questions and answers of the card that go along with a new question. */
     const val TURNS = 6
 
-    private const val RULES =
-        "책을 읽는 사람의 질문에 답합니다. 한국어로, 주어진 글에 근거해서만 짧게 답합니다. " +
+    fun rules(lang: TranslateLang) =
+        "읽는 사람의 질문에 답합니다. ${lang.label}로, 주어진 글에 근거해서만 짧게 답합니다. " +
             "읽은 데까지의 글에 나오지 않는 것을 물으면 \"읽은 데까지는 안 나와요\"라고만 답합니다. " +
-            "이 책에 대해 알고 있는 다른 내용을 쓰지 않고, 이 뒤에 이어질 내용을 짐작하거나 알려 주지 않습니다."
+            "주어진 글에 대해 알고 있는 다른 내용을 쓰지 않고, 이 뒤에 이어질 내용을 짐작하거나 알려 주지 않습니다."
 
     /** [story]: 여기까지 줄거리 (empty in the first chapter). [here]: the current chapter up to the reader's place. */
-    fun prompt(story: String, here: String, talk: List<Turn>, question: String) = AiPrompt(
-        RULES,
+    fun prompt(story: String, here: String, talk: List<Turn>, question: String, lang: TranslateLang = TranslateLang.DEFAULT) = AiPrompt(
+        rules(lang),
         listOfNotNull(
             story.takeIf { it.isNotBlank() }?.let { "[여기까지 줄거리]\n$it" },
             here.takeIf { it.isNotBlank() }?.let { "[지금 장에서 읽은 데까지]\n" + tail(it) },

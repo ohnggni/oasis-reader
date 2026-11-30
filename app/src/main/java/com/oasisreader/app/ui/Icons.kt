@@ -137,6 +137,8 @@ object OgIconPaths {
         "shapes" to "M4 4H11V11H4ZM13 16.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0",
         "robot" to "M5 8.5H19V19.5H5ZM12 8.5V4.5M9 12.5h.01M15 12.5h.01M9.5 16H14.5M2.5 12.5V15.5M21.5 12.5V15.5",
         "sparkle" to "M10 5L11.8 11.2L18 13L11.8 14.8L10 21L8.2 14.8L2 13L8.2 11.2ZM18 3V9M15 6H21",
+        // 110: the usual "translate" sign, a 文-like mark and an A
+        "translate" to "M3 6H13M8 3.5V6M5 6c1 3.6 3.6 6.6 7 8M11 6c-1 4-3.6 7-7 9M12.5 20.5L16.5 10.5L20.5 20.5M14 17H19",
     )
 
     /** Emoji (without the variation selector) -> icon name. */
@@ -155,7 +157,7 @@ object OgIconPaths {
         "🌐" to "globe", "📊" to "stats", "🌓" to "theme", "📘" to "book", "📕" to "book", "🗂" to "folder", "🗃" to "storage",
         "⏪" to "rewind", "📥" to "download", "⬆" to "arrow_up", "ℹ" to "info", "🔓" to "unlock", "📐" to "size", "✓" to "check", "📑" to "file",
         "❌" to "close", "📶" to "wifi", "🔤" to "text", "🎨" to "shapes", "🧹" to "delete",
-        "🤖" to "robot", "✨" to "sparkle",
+        "🤖" to "robot", "✨" to "sparkle", "🌏" to "translate",
     )
 
     /**

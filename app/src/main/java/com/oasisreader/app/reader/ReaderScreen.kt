@@ -468,6 +468,14 @@ private fun ReaderBody(
         onPick = { l -> trLangOpen = false; aiReopen++; if (l != trans.lang) { trans.changeLang(l); reloadHere() } },
         onDismiss = { trLangOpen = false; aiReopen++ },
     )
+    // the language 요약 · 줄거리 · 묻기 answer in (this book)
+    var ansLangOpen by remember { mutableStateOf(false) }
+    if (ansLangOpen) TranslateLangDialog(
+        current = ai.lang,
+        title = "답 언어",
+        onPick = { l -> ansLangOpen = false; aiReopen++; ai.changeLang(l) },
+        onDismiss = { ansLangOpen = false; aiReopen++ },
+    )
     // 110: the first time it is turned on, what it does and costs
     var trAsk by remember { mutableStateOf(false) }
     if (trAsk) TranslateFirstDialog(
@@ -724,6 +732,8 @@ private fun ReaderBody(
                             langLabel = trans.lang.label,
                             onLang = { trLangOpen = true },   // ☰ stays: the switch is next
                             reopenAi = aiReopen,
+                            answerLabel = ai.lang.label,
+                            onAnswerLang = { ansLangOpen = true },
                             onAgain = { panel = Panel.NONE; p?.let { trans.again(it.spine.map { s -> s.path }, curIndex) } },
                             onTranslate = {
                                 panel = Panel.NONE

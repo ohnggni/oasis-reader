@@ -12,18 +12,20 @@ class SummaryCache(private val filesDir: File) {
     data class Saved(val model: String, val text: String)
 
     fun dir(bookId: String) = File(filesDir, "ai/$bookId")
-    private fun file(bookId: String, spine: Int) = File(dir(bookId), "sum_$spine.txt")
+    /** Korean (the first) keeps the old name, so the summaries made before stay; another language has its own. */
+    private fun file(bookId: String, spine: Int, lang: TranslateLang) =
+        File(dir(bookId), if (lang == TranslateLang.KO) "sum_$spine.txt" else "sum_${lang.code}_$spine.txt")
 
-    fun read(bookId: String, spine: Int): Saved? {
-        val raw = runCatching { file(bookId, spine).readText() }.getOrNull() ?: return null
+    fun read(bookId: String, spine: Int, lang: TranslateLang = TranslateLang.DEFAULT): Saved? {
+        val raw = runCatching { file(bookId, spine, lang).readText() }.getOrNull() ?: return null
         val cut = raw.indexOf('\n')
         if (cut < 0) return null
         val text = raw.substring(cut + 1)
         return if (text.isBlank()) null else Saved(raw.substring(0, cut), text)
     }
 
-    fun write(bookId: String, spine: Int, saved: Saved) =
-        file(bookId, spine).writeTextAtomic(saved.model.replace('\n', ' ') + "\n" + saved.text)
+    fun write(bookId: String, spine: Int, saved: Saved, lang: TranslateLang = TranslateLang.DEFAULT) =
+        file(bookId, spine, lang).writeTextAtomic(saved.model.replace('\n', ' ') + "\n" + saved.text)
 
     fun forget(bookId: String) {
         dir(bookId).deleteRecursively()
