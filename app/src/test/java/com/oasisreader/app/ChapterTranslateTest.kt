@@ -67,6 +67,7 @@ class ChapterTranslateTest {
         assertTrue(com.oasisreader.app.ai.ChapterSummarizer.story(emptyList(), "x", TranslateLang.JA).system.contains("일본어로, 주어진 글의 내용만 씁니다. 주어진 글에 대해"))
         val q = com.oasisreader.app.ai.BookQuestion.prompt("", "x", emptyList(), "누구?", TranslateLang.FR).system
         assertTrue(q.startsWith("읽는 사람의 질문에 답합니다. 프랑스어로,"))
+        assertTrue(q.contains("\"${TranslateLang.FR.notYet}\"라고만 답합니다"))
         assertTrue(com.oasisreader.app.ai.ChapterSummarizer.whole("x").system.contains("한국어로,"))
     }
 

@@ -6,15 +6,19 @@ package com.oasisreader.app.ai
  * [already] tells a paragraph that is in this language already (not sent); for languages written
  * in Latin letters that cannot be told from the letters, so every paragraph with letters is sent.
  */
-enum class TranslateLang(val code: String, val label: String, val names: String, private val script: Script) {
-    KO("ko", "한국어", "한글", Script.HANGUL),
-    EN("en", "영어", "영어 표기", Script.LATIN),
-    JA("ja", "일본어", "일본어 표기", Script.KANA),
-    ZH_HANS("zh-Hans", "중국어(간체)", "중국어 간체 표기", Script.HAN),
-    ZH_HANT("zh-Hant", "중국어(번체)", "중국어 번체 표기", Script.HAN),
-    ES("es", "스페인어", "스페인어 표기", Script.LATIN),
-    FR("fr", "프랑스어", "프랑스어 표기", Script.LATIN),
-    DE("de", "독일어", "독일어 표기", Script.LATIN);
+enum class TranslateLang(
+    val code: String, val label: String, val names: String, private val script: Script,
+    /** 묻기: the one answer when what is asked is not in what has been read, in this language. */
+    val notYet: String,
+) {
+    KO("ko", "한국어", "한글", Script.HANGUL, "읽은 데까지는 안 나와요"),
+    EN("en", "영어", "영어 표기", Script.LATIN, "That hasn't come up in what you've read so far."),
+    JA("ja", "일본어", "일본어 표기", Script.KANA, "読んだところまでには出てきません。"),
+    ZH_HANS("zh-Hans", "중국어(간체)", "중국어 간체 표기", Script.HAN, "读到的部分里还没有出现。"),
+    ZH_HANT("zh-Hant", "중국어(번체)", "중국어 번체 표기", Script.HAN, "讀到的部分裡還沒有出現。"),
+    ES("es", "스페인어", "스페인어 표기", Script.LATIN, "Eso todavía no aparece en lo que has leído."),
+    FR("fr", "프랑스어", "프랑스어 표기", Script.LATIN, "Cela n'apparaît pas encore dans ce que vous avez lu."),
+    DE("de", "독일어", "독일어 표기", Script.LATIN, "Das kommt im bisher Gelesenen noch nicht vor.");
 
     private enum class Script { HANGUL, KANA, HAN, LATIN }
 
