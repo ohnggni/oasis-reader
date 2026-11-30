@@ -24,6 +24,8 @@ internal suspend fun buildChapterPage(
     p: EpubPackage, t: Target, fontHref: (FontOption) -> String?,
     tr: Map<String, String>? = null,   // 110: shown translated (no highlights: they are on the original's words)
     pair: Boolean = false,             // 116: …under the originals (대역), which keep their highlights
+    trLang: String? = null,            // the language of [tr]
+    bookLang: String? = null,          // the book's own (dc:language)
     inputs: () -> PageInputs,
 ): LoadState.Ready {
     val item = p.spine[t.index]
@@ -65,6 +67,8 @@ internal suspend fun buildChapterPage(
             liftHeads = i.liftHeads,
             tr = tr,
             pair = both,
+            bookLang = bookLang,
+            trLang = if (tr != null) trLang else null,
         ),
         fontCssHref = fontHref(font),
         publisherStyle = i.publisherStyle,

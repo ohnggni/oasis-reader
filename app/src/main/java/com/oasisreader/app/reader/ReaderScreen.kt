@@ -237,7 +237,12 @@ private fun ReaderBody(
         state = LoadState.Loading
         state = try {
             val tr = trans.forPage(paths, t.index)
-            val ready = buildChapterPage(store, db, fonts, prefs, bookId, p, t, fontHref = ::fontHref, tr = tr, pair = trans.pair) {
+            // a text file's language is not known (the EPUB made of it always says ko)
+            val bookLang = p.language.takeIf { book?.format != BookStore.FORMAT_TXT }
+            val ready = buildChapterPage(
+                store, db, fonts, prefs, bookId, p, t, fontHref = ::fontHref,
+                tr = tr, pair = trans.pair, trLang = trans.lang.code, bookLang = bookLang,
+            ) {
                 PageInputs(
                     paged = viewMode() == ReaderMode.PAGE, fontPx = fontPx, lineHeight = lineHeight,
                     padTop = padTop, padBottom = padBottom, padLeft = padLeft, padRight = padRight,

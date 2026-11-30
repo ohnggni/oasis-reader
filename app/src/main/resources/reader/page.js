@@ -1233,6 +1233,7 @@
     pics.forEach(function (p) { if (p.el.parentNode) p.el.parentNode.removeChild(p.el); });
     notes.forEach(function (a) { if (a.parentNode) a.parentNode.removeChild(a); });
     while (b.firstChild) b.removeChild(b.firstChild);
+    trSpeaks(b);
     pics.forEach(function (p) { if (p.before) b.appendChild(p.el); });
     var at = 0;
     notes.forEach(function (a) {
@@ -1259,8 +1260,11 @@
     c.removeAttribute('id');
     c.classList.add('og-tr');
     c.textContent = t;
+    trSpeaks(c);
     b.parentNode.insertBefore(c, b.nextSibling);
   }
+  /* a translated block is in the translation's language (letter shapes, where lines may break) */
+  function trSpeaks(el) { if (CFG.trLang) el.setAttribute('lang', CFG.trLang); }
   function isNoteRef(a) {
     if (/noteref/.test(typeOf(a))) return true;
     var href = a.getAttribute('href') || '';

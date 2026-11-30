@@ -36,6 +36,8 @@ data class ReaderConfig(
     val liftHeads: Boolean = true,   // 94: short lines smaller than the text at the text's size
     val tr: Map<String, String>? = null,   // 110: translated page — original paragraph → translation
     val pair: Boolean = false,             // 116: 대역 — [tr] goes under the originals instead of replacing them
+    val bookLang: String? = null,          // the book's dc:language (null: TXT, or none): the words may be hyphenated by it
+    val trLang: String? = null,            // the language of [tr] (BCP47)
 )
 
 /**
@@ -74,6 +76,43 @@ object ReaderHtml {
     fun themeJson(t: ReaderTheme) =
         "{'--bg':'${hex(t.bg)}','--fg':'${hex(t.fg)}','--muted':'${hex(t.muted)}','--head':'${headColor(t.muted)}','--accent':'${hex(t.accent)}','--rule':'${hex(t.rule)}'}"
 
+    // dc:language as some books write it, to the two letters BCP47 uses
+    private val THREE_LETTERS = mapOf(
+        "eng" to "en", "kor" to "ko", "jpn" to "ja", "zho" to "zh", "chi" to "zh", "spa" to "es",
+        "fra" to "fr", "fre" to "fr", "deu" to "de", "ger" to "de", "ita" to "it", "por" to "pt",
+    )
+    private val LANG_SHAPE = Regex("[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*")
+    private val NO_LANG = setOf("und", "mul", "mis", "zxx")
+    private val TAG = Regex("<[^>]*>")
+
+    /** [raw] (a dc:language) as a BCP47 tag; null when it is not one or names no language. */
+    fun langTag(raw: String?): String? {
+        val t = raw?.trim()?.replace('_', '-') ?: return null
+        if (!LANG_SHAPE.matches(t)) return null
+        val first = t.substringBefore('-').lowercase()
+        val whole = (THREE_LETTERS[first] ?: first) + t.drop(first.length)
+        if (first in NO_LANG) return null
+        return runCatching { java.util.Locale.Builder().setLanguageTag(whole).build().toLanguageTag() }.getOrNull()
+    }
+
+    /**
+     * The lang of the chapter's text, null to leave it as the page's (ko). A book that says another
+     * language than 한 · 중 · 일 over a chapter written mostly in those letters says it wrong (some
+     * Korean books say "en"): its letters keep the shapes they had.
+     */
+    fun contentLang(bookLang: String?, bodyHtml: String): String? {
+        val tag = langTag(bookLang) ?: return null
+        if (tag.substringBefore('-') in setOf("ko", "ja", "zh")) return tag
+        var letters = 0
+        var cjk = 0
+        for (c in bodyHtml.replace(TAG, " ")) {
+            if (!Character.isLetter(c)) continue
+            letters++
+            if (c in '가'..'힣' || c in '\u3040'..'\u30FF' || c in '\u3400'..'\u9FFF') cjk++
+        }
+        return tag.takeIf { cjk * 2 < letters || letters == 0 }
+    }
+
     private fun esc(s: String?): String = (s ?: "")
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
@@ -104,6 +143,8 @@ object ReaderHtml {
             doc.stylesheets.joinToString("\n") { "<link rel=\"stylesheet\" href=\"${esc(it)}\">" } +
                 (if (doc.inlineCss.isNotBlank()) "\n<style>${doc.inlineCss}</style>" else "")
         val ttsDecl = TtsScript.declarations()   // TTS_END ... TTS_LEAD, made from TtsTuning
+        // on the text only: <html> stays ko, so the rest of the page and its fallback fonts do too
+        val lang = contentLang(config.bookLang, doc.bodyHtml)?.let { " lang=\"${esc(it)}\"" } ?: ""
         return """<!doctype html>
 <html lang="ko" class="${if (config.paged) "paged" else ""} ${if (publisherStyle) "pub" else "plain"} ${if (dark) "dark" else ""}" style="${themeVars(theme)}">
 <head>
@@ -118,7 +159,7 @@ ${OVERRIDES_CSS}</style>
 </head>
 <body>
 <div id="book">
-  <div id="content" class="${esc(doc.bodyClass)}">${doc.bodyHtml}</div>
+  <div id="content" class="${esc(doc.bodyClass)}"$lang>${doc.bodyHtml}</div>
   <div id="chapnav"><button id="cprev">◀ 이전 장</button><button id="cnext">다음 장 ▶</button></div>
 </div>
 <div id="hlbar"></div>

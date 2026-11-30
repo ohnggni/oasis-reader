@@ -30,6 +30,12 @@ html.dark #content * { background-image: none !important; }
 #content mark.find { color: inherit !important; border-radius: 2px; padding: 0 1px; }
 @keyframes hlflash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px var(--accent); } }
 #content .brk { word-break: break-all !important; }
+/* justified lines of a language with hyphenation (English …) break words at the line's end, by the
+   block's lang, so the spaces open less; 한 · 일 · 중 have none. Only drawn: the text is unchanged.
+   Not in headings, long tokens, code and tables */
+#content { -webkit-hyphens: auto; hyphens: auto; }
+#content :is(h1, h2, h3, h4, h5, h6, .brk, pre, code, table),
+#content :is(h1, h2, h3, h4, h5, h6, .brk, pre, code, table) * { -webkit-hyphens: manual !important; hyphens: manual !important; }
 /* 116 대역: the translation under its paragraph — paler, a thin grey line before it (the same grey
    on every page colour; E-INK's muted is black, so there the line tells them apart). On facing
    pages a paired translation has the right half to itself: no line, the book's own look */
