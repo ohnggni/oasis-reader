@@ -68,7 +68,7 @@ fun LazyListState.scrollTarget() = ScrollTarget(
 /**
  * Over a long list: a thumb on the right edge to drag (with a bubble saying where — an initial,
  * a date, a 컬렉션 name — from [label]), and ⬆️ 맨 위로 once a little way down.
- * Only for lists longer than about three screens. Shared by 서재, 보관함 관리, 하이라이트.
+ * Only for lists longer than about three screens. Shared by 서재, 보관함 관리, 하이라이트, 서버 목록.
  */
 @Composable
 fun BoxScope.FastScroller(target: ScrollTarget, label: (Int) -> String? = { null }, bottomPadding: androidx.compose.ui.unit.Dp = 16.dp) {

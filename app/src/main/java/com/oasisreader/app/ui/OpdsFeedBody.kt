@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +39,7 @@ import com.oasisreader.app.data.ContinueReading
 import com.oasisreader.app.data.Downloads
 import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.data.OpdsEntry
+import com.oasisreader.app.data.ShelfSearch
 
 /** The page itself: loading, failed, or the sort bar, the counts and the folders and books. */
 @Composable
@@ -120,13 +122,15 @@ internal fun OpdsFeedBody(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("항목이 없습니다", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else if (grid && entries.any { it.isBook || it.thumb != null }) {   // 117: folders with pictures too
+            } else if (grid && entries.any { it.isBook || it.thumb != null }) Box(Modifier.fillMaxSize().navigationBarsPadding()) {   // 117: folders with pictures too
+                val tileState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    state = tileState,
                     columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(112.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     items(entries.size) { i ->
                         val e = entries[i]
@@ -146,28 +150,37 @@ internal fun OpdsFeedBody(
                         }
                     }
                 }
-            } else LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
-                items(entries) { e ->
-                    EntryRow(
-                        entry = e,
-                        client = client,
-                        owned = e.id in ownedSet,
-                        showDate = effSort == CatalogSort.DATE,
-                        progress = progress[e.id],
-                        onClick = {
-                            if (e.navHref != null && !e.isBook) path.open(e.navHref, e.title) else detail = e
-                        },
-                        onDownload = { WifiAsk.run(app) { mobile -> Downloads.start(app, server, e, origin = path.here(), mobile = mobile) } },
-                        onLongClick = if (e.isBook && e.readable != null && nBooks > 1) ({ rangeMenu = e }) else null,
-                    )
-                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                nextUrl?.let { more ->
-                    item {
-                        OpdsMoreRow(more, paging)
+                // 118: over what has been received; reaching the end brings the next page as before
+                FastScroller(remember(tileState) { tileState.scrollTarget() }, { labelOf(entries, it) })
+            } else Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+                val rowState = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize(), state = rowState) {
+                    items(entries) { e ->
+                        EntryRow(
+                            entry = e,
+                            client = client,
+                            owned = e.id in ownedSet,
+                            showDate = effSort == CatalogSort.DATE,
+                            progress = progress[e.id],
+                            onClick = {
+                                if (e.navHref != null && !e.isBook) path.open(e.navHref, e.title) else detail = e
+                            },
+                            onDownload = { WifiAsk.run(app) { mobile -> Downloads.start(app, server, e, origin = path.here(), mobile = mobile) } },
+                            onLongClick = if (e.isBook && e.readable != null && nBooks > 1) ({ rangeMenu = e }) else null,
+                        )
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    nextUrl?.let { more ->
+                        item {
+                            OpdsMoreRow(more, paging)
+                        }
                     }
                 }
+                FastScroller(remember(rowState) { rowState.scrollTarget() }, { labelOf(entries, it) })
             }
         }
     }
 }
+
+/** The fast-scroll bubble: the title's initial, like the 서재. Nothing past the last entry (the "더 보기" row). */
+private fun labelOf(entries: List<OpdsEntry>, i: Int): String? = entries.getOrNull(i)?.let { ShelfSearch.initial(it.title) }
