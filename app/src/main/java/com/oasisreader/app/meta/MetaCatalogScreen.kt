@@ -5,7 +5,6 @@ import android.content.Context
 import com.oasisreader.app.data.MetaLibrary
 import com.oasisreader.app.data.MetaSeries
 import com.oasisreader.app.data.MetaBook
-import com.oasisreader.app.data.MetaApi
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -32,7 +31,6 @@ import com.oasisreader.app.data.Downloads
 import com.oasisreader.app.data.Server
 import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.data.db.AppDatabase
-import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.ui.EmojiButton
 import com.oasisreader.app.ui.TopBar
 import kotlinx.coroutines.launch
@@ -57,8 +55,7 @@ fun MetaCatalogScreen(
     val context = LocalContext.current
     val app = context.applicationContext
     val server = remember(serverId) { ServerSettings(app).get(serverId) ?: Server("", "OPDS", "", "", "") }
-    val api = remember(server) { MetaApi(server) }
-    val opds = remember(server) { OpdsClient(server) }
+    val api = remember(server) { MetaSources.of(server) }
     val prefs = remember { app.getSharedPreferences("meta_catalog", android.content.Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val db = remember { AppDatabase.get(app) }
@@ -165,14 +162,14 @@ fun MetaCatalogScreen(
     // ── series detail ─────────────────────────────────────────────
     openSeries?.let { s -> Box(Modifier.fillMaxSize()) {
         SeriesDetail(
-            series = s, format = fmtParam, api = api, opds = opds, ownedSet = ownedSet, pinnedSet = pinnedSet, progress = progress,
+            series = s, format = fmtParam, api = api, ownedSet = ownedSet, pinnedSet = pinnedSet, progress = progress,
             onBack = { openSeries = null },
             onBook = { openBook = it },
             onAction = actions::openOrDownload,
             onDownloadAll = { list -> askSeries = Triple(s.seriesName, list, null) },
             onDownloadRange = { list, range -> askSeries = Triple(s.seriesName, list, range) },
         )
-        MetaBookOverlay(openBookState, api, opds, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)
+        MetaBookOverlay(openBookState, api, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)
     }
         return
     }
@@ -203,13 +200,13 @@ fun MetaCatalogScreen(
         )
 
         MetaResults(
-            api, opds, error ?: libError, libIds, libNames, activeQuery, searchBooks, seriesItems, bookItems,
+            api, error ?: libError, libIds, libNames, activeQuery, searchBooks, seriesItems, bookItems,
             seriesList, seriesTile, loading, hasMore, page, ownedSet, progress,
             onRetry = { reload++ }, onOpdsFolders = onOpdsFolders, onOpenSettings = onOpenSettings,
             onSeries = { openSeries = it }, onBook = { openBook = it }, onAction = actions::openOrDownload,
             onMore = { scope.launch { loader.loadPage(page + 1) } },
         )
     }
-    MetaBookOverlay(openBookState, api, opds, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)
+    MetaBookOverlay(openBookState, api, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)
     }
 }

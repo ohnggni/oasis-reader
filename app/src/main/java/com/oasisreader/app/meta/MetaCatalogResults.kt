@@ -2,7 +2,7 @@ package com.oasisreader.app.meta
 
 import com.oasisreader.app.data.MetaSeries
 import com.oasisreader.app.data.MetaBook
-import com.oasisreader.app.data.MetaApi
+import com.oasisreader.app.data.MetaSource
 import com.oasisreader.app.ui.EmojiText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,12 +36,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.oasisreader.app.data.OpdsClient
 
 /** What was found: the error, or the books, the series list or the series tiles. */
 @Composable
 internal fun MetaResults(
-    api: MetaApi, opds: OpdsClient, err: String?, libIds: Set<Int>, libNames: Map<Int, String>, activeQuery: String, searchBooks: Boolean,
+    api: MetaSource, err: String?, libIds: Set<Int>, libNames: Map<Int, String>, activeQuery: String, searchBooks: Boolean,
     seriesItems: List<MetaSeries>, bookItems: List<MetaBook>, seriesList: Boolean, seriesTile: Int, loading: Boolean, hasMore: Boolean,
     page: Int, ownedSet: Set<String>, progress: Map<String, Float>,
     onRetry: () -> Unit, onOpdsFolders: () -> Unit, onOpenSettings: () -> Unit,
@@ -72,7 +71,7 @@ internal fun MetaResults(
         activeQuery.isNotBlank() && searchBooks -> LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
             items(bookItems, key = { it.id }) { b ->
                 val href = api.downloadUrl(b)
-                BookRow(b, api, opds, owned = href in ownedSet, progress = progress[api.key(b)], showSeries = true,
+                BookRow(b, api, owned = href in ownedSet, progress = progress[api.key(b)], showSeries = true,
                     library = b.libraryId?.let { libNames[it] },
                     onClick = { onBook(b) }, onAction = { onAction(b) })
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -86,7 +85,7 @@ internal fun MetaResults(
                     Modifier.fillMaxWidth().clickable { onSeries(s) }.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MetaCover(api, opds, s.coverUrl, s.firstBookId, s.seriesName, modifier = Modifier.width(48.dp).height(70.dp))
+                    MetaCover(api, s.coverUrl, s.firstBookId, s.seriesName, modifier = Modifier.width(48.dp).height(70.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(s.seriesName, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -112,7 +111,7 @@ internal fun MetaResults(
                 val s = seriesItems[i]
                 Column(Modifier.clickable { onSeries(s) }) {
                     MetaCover(
-                        api, opds, s.coverUrl, s.firstBookId, s.seriesName,
+                        api, s.coverUrl, s.firstBookId, s.seriesName,
                         modifier = Modifier.fillMaxWidth().aspectRatio(0.68f),
                     )
                     Spacer(Modifier.height(4.dp))

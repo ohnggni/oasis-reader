@@ -3,7 +3,7 @@ package com.oasisreader.app.data
 import android.content.Context
 import com.oasisreader.app.data.db.AppDatabase
 import com.oasisreader.app.data.db.BookEntity
-import com.oasisreader.app.data.MetaApi
+import com.oasisreader.app.meta.MetaSources
 import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.data.OpdsEntry
 import com.oasisreader.app.data.ShelfCollections
@@ -127,8 +127,8 @@ object NextVolumes {
             }
             BookOrigin.META -> {
                 val server = ServerSettings(app).get(o.server) ?: return null
-                val api = MetaApi(server)
-                val list = api.books(o.library?.toString(), o.series, null, "title", 1).items
+                val api = MetaSources.of(server)
+                val list = api.seriesBooks(o.library?.toString(), o.series.orEmpty())
                     .filter { it.readable }
                     .sortedWith { a, b -> ShelfSearch.naturalCompare(a.name, b.name) }
                 val i = list.indexOfFirst { api.downloadUrl(it) == book.sourceUrl || api.key(it) == book.opdsId }

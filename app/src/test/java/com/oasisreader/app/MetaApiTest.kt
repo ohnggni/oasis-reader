@@ -7,6 +7,8 @@ import com.oasisreader.app.data.MetaApi
 import com.oasisreader.app.data.MetaBook
 import com.oasisreader.app.data.MetaPage
 import com.oasisreader.app.data.MetaSeries
+import com.oasisreader.app.data.Server
+import com.oasisreader.app.meta.OasisMetaSource
 import com.oasisreader.app.data.OpdsClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,5 +160,16 @@ class MetaApiTest {
     @Test fun junkTitles() {
         listOf("unknown title", "Unknown", "Untitled", "", "제목 없음").forEach { assertTrue(it, OpdsClient.isPoorTitle(it)) }
         listOf("월간 샘터 2026년 1월호", "Unknown Pleasures", "Book of Days").forEach { assertFalse(it, OpdsClient.isPoorTitle(it)) }
+    }
+
+    /** The source the screens ask answers as oasis-meta did: the same keys and download addresses. */
+    @Test fun asASource() {
+        val server = Server("s1", "n", "https://book.example.com/opds", "u", "p", "https://meta.example.com", "adult")
+        val source = OasisMetaSource(MetaApi(server))
+        val b = decode("""{"id":7,"download_path":"/opds/download/adult/7"}""")
+        assertEquals("meta:adult:7", source.key(b))
+        assertEquals("https://book.example.com/opds/download/adult/7", source.downloadUrl(b))
+        assertEquals(null, source.downloadUrl(decode("""{"id":8}""")))
+        assertEquals(server, source.server)
     }
 }

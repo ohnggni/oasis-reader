@@ -2,7 +2,7 @@ package com.oasisreader.app.meta
 
 import com.oasisreader.app.data.MetaSeries
 import com.oasisreader.app.data.MetaBook
-import com.oasisreader.app.data.MetaApi
+import com.oasisreader.app.data.MetaSource
 import com.oasisreader.app.ui.EmojiText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -47,7 +47,6 @@ import com.oasisreader.app.data.ComicParser
 import com.oasisreader.app.data.ContinueReading
 import com.oasisreader.app.data.VolumeRange
 import com.oasisreader.app.data.db.AppDatabase
-import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.ui.TopBar
 
 @Composable
@@ -55,8 +54,7 @@ import com.oasisreader.app.ui.TopBar
 internal fun SeriesDetail(
     series: MetaSeries,
     format: String?,
-    api: MetaApi,
-    opds: OpdsClient,
+    api: MetaSource,
     ownedSet: Set<String>,
     pinnedSet: Set<String>,
     progress: Map<String, Float>,
@@ -79,7 +77,7 @@ internal fun SeriesDetail(
         error = null
         books = try {
             // volume order: natural sort of the clean titles ("2권" before "10권")
-            api.books(series.libraryId.toString(), series.seriesName, null, "title", 1, 500, format = format).items
+            api.seriesBooks(series.libraryId.toString(), series.seriesName, format)
                 .sortedWith { a, b -> ComicParser.naturalOrder.compare(a.name, b.name) }
         } catch (e: Exception) { error = e.message; null }
     }
@@ -121,7 +119,7 @@ internal fun SeriesDetail(
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
                     items(list, key = { it.id }) { b ->
-                        BookRow(b, api, opds, owned = api.downloadUrl(b) in ownedSet, progress = progress[api.key(b)],
+                        BookRow(b, api, owned = api.downloadUrl(b) in ownedSet, progress = progress[api.key(b)],
                             showSeries = false, onClick = { onBook(b) }, onAction = { onAction(b) },
                             onLongClick = if (b.readable && list.size > 1) ({ rangeMenu = b }) else null)
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -166,8 +164,7 @@ private fun RangeMenu(
 @OptIn(ExperimentalFoundationApi::class)
 internal fun BookRow(
     b: MetaBook,
-    api: MetaApi,
-    opds: OpdsClient,
+    api: MetaSource,
     owned: Boolean,
     progress: Float?,
     showSeries: Boolean,
@@ -180,7 +177,7 @@ internal fun BookRow(
         Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MetaCover(api, opds, b.coverUrl, b.id, b.name, modifier = Modifier.width(48.dp).height(70.dp))
+        MetaCover(api, b.coverUrl, b.id, b.name, modifier = Modifier.width(48.dp).height(70.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(formatEmoji(b.fileFormat) + " " + b.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

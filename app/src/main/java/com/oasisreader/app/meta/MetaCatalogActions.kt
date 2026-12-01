@@ -10,7 +10,7 @@ import androidx.compose.runtime.State
 import android.content.Context
 import com.oasisreader.app.data.MetaSeries
 import com.oasisreader.app.data.MetaBook
-import com.oasisreader.app.data.MetaApi
+import com.oasisreader.app.data.MetaSource
 import com.oasisreader.app.ui.EmojiText
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import com.oasisreader.app.data.Downloads
 import com.oasisreader.app.data.Server
 import com.oasisreader.app.data.db.AppDatabase
-import com.oasisreader.app.data.OpdsClient
 import kotlinx.coroutines.launch
 
 /**
@@ -30,7 +29,7 @@ import kotlinx.coroutines.launch
  * hands them in; a new one of these is made on each composition.
  */
 internal class MetaPageLoader(
-    private val api: MetaApi,
+    private val api: MetaSource,
     private val libParam: String?,
     private val fmtParam: String?,
     private val seriesItems: SnapshotStateList<MetaSeries>,
@@ -57,7 +56,7 @@ internal class MetaPageLoader(
         loading = true; error = null
         try {
             if (activeQuery.isNotBlank() && searchBooks) {
-                val r = api.books(libParam, null, activeQuery, "mtime_desc", p, limit = 100, format = fmtParam)
+                val r = api.books(libParam, activeQuery, "mtime_desc", p, limit = 100, format = fmtParam)
                 if (p == 1) { bookItems.clear(); total = r.total; totalBooks = r.total }
                 bookItems.addAll(r.items); hasMore = r.hasMore
             } else {
@@ -83,7 +82,7 @@ internal class MetaShelfActions(
     private val context: Context,
     private val app: Context,
     private val server: Server,
-    private val api: MetaApi,
+    private val api: MetaSource,
     private val scope: CoroutineScope,
     private val db: AppDatabase,
     private val store: BookStore,
@@ -192,13 +191,13 @@ internal fun MetaAskSeriesDialog(askSeriesState: MutableState<Triple<String, Lis
 /** One volume's details over the list, while one is open. */
 @Composable
 internal fun MetaBookOverlay(
-    openBookState: MutableState<MetaBook?>, api: MetaApi, opds: OpdsClient, ownedSet: Set<String>, pinnedSet: Set<String>,
+    openBookState: MutableState<MetaBook?>, api: MetaSource, ownedSet: Set<String>, pinnedSet: Set<String>,
     progress: Map<String, Float>, libNames: Map<Int, String>, actions: MetaShelfActions, onTag: (String) -> Unit,
 ) {
     var openBook by openBookState
     openBook?.let { b ->
         BookDetail(
-            b, api, opds, owned = api.downloadUrl(b) in ownedSet, pinned = api.downloadUrl(b) in pinnedSet,
+            b, api, owned = api.downloadUrl(b) in ownedSet, pinned = api.downloadUrl(b) in pinnedSet,
             progress = progress[api.key(b)],
             library = b.libraryId?.let { libNames[it] },
             onBack = { openBook = null },

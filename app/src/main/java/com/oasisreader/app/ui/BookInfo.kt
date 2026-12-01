@@ -29,7 +29,7 @@ import com.oasisreader.app.data.BookStore
 import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.data.db.BookEntity
 import com.oasisreader.app.epub.EpubParser
-import com.oasisreader.app.data.MetaApi
+import com.oasisreader.app.meta.MetaSources
 import com.oasisreader.app.data.MetaBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,9 +54,8 @@ fun BookInfoDialog(b: BookEntity, store: BookStore, onDismiss: () -> Unit) {
     // bookoasis download link -> (db, id) -> oasis-meta of the server it came from
     val meta by produceState<MetaBook?>(null, b.id) {
         val url = b.sourceUrl ?: return@produceState
-        val (db, id) = MetaApi.idFromDownload(url) ?: return@produceState
-        val server = ServerSettings(context).forUrl(url)?.takeIf { it.metaUrl.isNotBlank() } ?: return@produceState
-        value = runCatching { MetaApi(server, db).book(id) }.getOrNull()
+        val (source, id) = MetaSources.forDownload(ServerSettings(context), url) ?: return@produceState
+        value = runCatching { source.book(id) }.getOrNull()
     }
     val saved by produceState<BookAbout?>(null, b.id) { value = withContext(Dispatchers.IO) { store.savedAbout(b.id) } }
     val fmt = remember { SimpleDateFormat("yyyy.M.d HH:mm", Locale.KOREA) }

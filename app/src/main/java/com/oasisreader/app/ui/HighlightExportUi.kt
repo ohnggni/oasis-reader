@@ -30,7 +30,7 @@ import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.data.db.BookEntity
 import com.oasisreader.app.data.db.ReadingTimeEntity
 import com.oasisreader.app.epub.EpubParser
-import com.oasisreader.app.data.MetaApi
+import com.oasisreader.app.meta.MetaSources
 import com.oasisreader.app.data.HighlightExport
 import com.oasisreader.app.data.db.AppDatabase
 import kotlinx.coroutines.Dispatchers
@@ -243,9 +243,8 @@ internal suspend fun loadDetails(
         runCatching { EpubParser.extraMeta(store.contentDir(book.id)) }.getOrDefault(emptyMap()) else emptyMap()
     val meta = runCatching {
         val url = book.sourceUrl ?: return@runCatching null
-        val (db, id) = MetaApi.idFromDownload(url) ?: return@runCatching null
-        val server = ServerSettings(app).forUrl(url)?.takeIf { it.metaUrl.isNotBlank() } ?: return@runCatching null
-        MetaApi(server, db).book(id)
+        val (source, id) = MetaSources.forDownload(ServerSettings(app), url) ?: return@runCatching null
+        source.book(id)
     }.getOrNull()
     val read = times.filter { it.seconds > 0 }
     return BookDetails(

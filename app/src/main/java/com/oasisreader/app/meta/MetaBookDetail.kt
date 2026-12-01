@@ -2,7 +2,7 @@ package com.oasisreader.app.meta
 
 import com.oasisreader.app.data.BookAbout
 import com.oasisreader.app.data.MetaBook
-import com.oasisreader.app.data.MetaApi
+import com.oasisreader.app.data.MetaSource
 import com.oasisreader.app.ui.EmojiText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -45,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.ui.OgChip
 import com.oasisreader.app.ui.TopBar
 
@@ -57,8 +56,7 @@ import com.oasisreader.app.ui.TopBar
 @Composable
 internal fun BookDetail(
     b: MetaBook,
-    api: MetaApi,
-    opds: OpdsClient,
+    api: MetaSource,
     owned: Boolean,
     pinned: Boolean,
     progress: Float?,
@@ -91,7 +89,7 @@ internal fun BookDetail(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            MetaCover(api, opds, b.coverUrl, b.id, b.name, modifier = Modifier.width(180.dp).aspectRatio(0.68f))
+            MetaCover(api, b.coverUrl, b.id, b.name, modifier = Modifier.width(180.dp).aspectRatio(0.68f))
             Spacer(Modifier.height(16.dp))
             Text(b.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             b.seriesName?.let {

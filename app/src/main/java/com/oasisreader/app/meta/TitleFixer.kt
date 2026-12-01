@@ -1,6 +1,5 @@
 package com.oasisreader.app.meta
 
-import com.oasisreader.app.data.MetaApi
 import android.content.Context
 import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.data.db.AppDatabase
@@ -21,9 +20,8 @@ object TitleFixer {
         for (b in db.books().all()) {
             if (!OpdsClient.isPoorTitle(b.title)) continue
             val url = b.sourceUrl ?: continue
-            val (dbName, id) = MetaApi.idFromDownload(url) ?: continue
-            val server = settings.forUrl(url)?.takeIf { it.metaUrl.isNotBlank() } ?: continue
-            val name = runCatching { MetaApi(server, dbName).book(id).name }.getOrNull() ?: continue
+            val (source, id) = MetaSources.forDownload(settings, url) ?: continue
+            val name = runCatching { source.book(id).name }.getOrNull() ?: continue
             if (name.isNotBlank() && name != b.title) {
                 db.books().rename(b.id, name)
                 fixed++
