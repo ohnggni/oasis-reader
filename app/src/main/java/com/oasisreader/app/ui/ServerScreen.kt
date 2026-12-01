@@ -90,7 +90,7 @@ fun ServerScreen(serverId: String?, onDone: () -> Unit) {
         ) {
             Text(
                 if (remote) "파일 서버(WebDAV · SFTP · SMB · FTP)의 폴더를 열어 책을 서재에 담습니다. 비밀번호는 이 폰 안에서만 암호화해서 보관합니다."
-                else if (kavita) "Kavita 서버의 주소와 Auth Key입니다. 키는 이 폰 안에서만 암호화해서 보관합니다."
+                else if (kavita) "Kavita 주소와 Auth Key(웹의 사용자 설정 → Auth Keys / OPDS)입니다. 키는 이 폰 안에서만 암호화해서 보관합니다."
                 else "OPDS 주소와 로그인(Basic 인증) 계정입니다. 공개 카탈로그면 아이디·비밀번호를 비워두세요. 비밀번호는 이 폰 안에서만 암호화해서 보관합니다.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
