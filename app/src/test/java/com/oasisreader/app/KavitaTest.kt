@@ -208,11 +208,19 @@ class KavitaTest {
     @Test fun filterBody() {
         val body = Http.json.encodeToString(KavitaFilter.serializer(), KavitaMapping.filter("1,4", " 검색 ", "name"))
         assertEquals(
-            """{"statements":[{"comparison":5,"field":19,"value":"1,4"},{"comparison":5,"field":1,"value":"검색"}],""" +
+            """{"statements":[{"comparison":5,"field":19,"value":"1,4"},{"comparison":7,"field":1,"value":"검색"}],""" +
                 """"combination":1,"sortOptions":{"sortField":1,"isAscending":true},"limitTo":0}""",
             body,
         )
         assertTrue(KavitaMapping.filter(null, "  ", "mtime_desc").statements.isEmpty())
+    }
+
+    /** A series name is asked with Matches (7); the libraries keep Contains (5). */
+    @Test fun nameIsMatchedNotContained() {
+        val s = KavitaMapping.filter("2", "괴력", "name").statements
+        assertEquals(listOf(5 to 19, 7 to 1), s.map { it.comparison to it.field })
+        assertEquals(listOf("2", "괴력"), s.map { it.value })
+        assertEquals(listOf(7 to 1), KavitaMapping.filter(null, "괴력", "name").statements.map { it.comparison to it.field })
     }
 
     private fun books() = KavitaMapping.books(

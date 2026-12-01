@@ -7,7 +7,8 @@ import java.time.ZoneOffset
 
 /** Kavita's answers as the organized catalog shows them. No network here. */
 object KavitaMapping {
-    private const val CONTAINS = 5
+    private const val CONTAINS = 5   // for the libraries
+    private const val MATCHES = 7    // for a series name: v0.9.1.4 has no Contains there (only Equal, BeginsWith, EndsWith, Matches)
     private const val FIELD_NAME = 1
     private const val FIELD_LIBRARIES = 19
 
@@ -33,7 +34,7 @@ object KavitaMapping {
     fun filter(libraryIds: String?, q: String?, sort: String) = KavitaFilter(
         statements = listOfNotNull(
             libraryIds?.ifBlank { null }?.let { KavitaStatement(CONTAINS, FIELD_LIBRARIES, it) },
-            q?.trim()?.ifEmpty { null }?.let { KavitaStatement(CONTAINS, FIELD_NAME, it) },
+            q?.trim()?.ifEmpty { null }?.let { KavitaStatement(MATCHES, FIELD_NAME, it) },
         ),
         sortOptions = sort(sort),
     )
