@@ -34,6 +34,7 @@ import com.oasisreader.app.data.db.AppDatabase
 import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.data.OpdsEntry
 import com.oasisreader.app.data.OpdsFeed
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Browse / search the bookoasis catalog and pull books into the library. */
 @Composable
@@ -59,16 +60,17 @@ fun OpdsScreen(
     val stack = remember { mutableStateListOf(*(startAt?.urls ?: listOf(server.url)).toTypedArray()) }
     val labels = remember { mutableStateListOf(*(startAt?.labels ?: listOf(server.name)).toTypedArray()) }   // folder name shown for each stack level
     val path = OpdsPath(server.id, stack, labels)
-    val stateState = remember { mutableStateOf<FeedState>(FeedState.Loading) }
+    // 119: each step keeps its list and place, so coming back shows it as it was left
+    val levels = remember { LevelMemory { OpdsLevel() } }
+    val level = levels.at(stack.toList())
+    val stateState = level.state
     var state by stateState
     var attempt by remember { mutableIntStateOf(0) }
-    val extra = remember { mutableStateListOf<OpdsEntry>() }   // "more" pages appended
-    val nextUrlState = remember { mutableStateOf<String?>(null) }
+    val extra = level.extra
+    val nextUrlState = level.nextUrl
     var nextUrl by nextUrlState
-    val loadingMoreState = remember { mutableStateOf(false) }
-    val loadingMore by loadingMoreState
-    val failedMoreState = remember { mutableStateOf<String?>(null) }
-    val paging = OpdsPaging(context, client, scope, extra, nextUrlState, loadingMoreState, failedMoreState)
+    val loadingMore by level.loadingMore
+    val paging = OpdsPaging(context, client, scope, level)
     val queryState = remember { mutableStateOf("") }
     val rootSearchState = remember { mutableStateOf<OpdsFeed?>(null) }   // feed that carries the search link
     var rootSearch by rootSearchState
@@ -90,8 +92,7 @@ fun OpdsScreen(
         )
     }
     var sortDesc by sortDescState
-    var loadingAll by remember { mutableStateOf<Int?>(null) }   // entries loaded so far while fetching every page
-    var sortCapped by remember { mutableStateOf(false) }   // page limit hit: stop auto-fetching
+    var loadingAll by level.loadingAll
     val gridState = remember { mutableStateOf(sortPrefs.getBoolean("grid", true)) }   // book covers as a grid
 
     val progress by Downloads.progress.collectAsState()
@@ -99,38 +100,46 @@ fun OpdsScreen(
     val ownedSet = remember(owned) { owned.toSet() }
 
     val current = stack.last()
-    LaunchedEffect(current, attempt) {
+    LaunchedEffect(level, attempt) {
+        if (state is FeedState.Ready) return@LaunchedEffect   // come back to: nothing is fetched again
         state = FeedState.Loading
-        extra.clear(); nextUrl = null; sortCapped = false
+        extra.clear(); nextUrl = null; level.sortCapped = false
         state = try {
             val feed = client.fetch(current)
             nextUrl = feed.next
             if (feed.searchHref != null && (rootSearch == null || stack.size == 1)) rootSearch = feed
             FeedState.Ready(feed)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             FeedState.Failed(e.message ?: e.javaClass.simpleName)
         }
     }
 
-    // a client-side sort needs the whole list: fetch the remaining pages (bounded)
-    LaunchedEffect(sort, sortDesc, nextUrl, state) {
-        if ((sort == CatalogSort.SERVER && !sortDesc) || state !is FeedState.Ready || loadingMore || sortCapped) return@LaunchedEffect
-        var next = nextUrl ?: return@LaunchedEffect
+    // a client-side sort needs the whole list: fetch the remaining pages (bounded).
+    // nextUrl moves with every page, so a step left half way goes on from there when come back to.
+    LaunchedEffect(level, sort, sortDesc, level.moreArrived.intValue, state) {
+        loadingAll = null
+        if ((sort == CatalogSort.SERVER && !sortDesc) || state !is FeedState.Ready || loadingMore || level.sortCapped) return@LaunchedEffect
         val ready = state as FeedState.Ready
         var pages = 0
         try {
             while (pages < MAX_SORT_PAGES) {
+                val next = nextUrl ?: break
                 loadingAll = ready.feed.entries.size + extra.size
                 val f = client.fetch(next)
                 extra.addAll(f.entries)
+                nextUrl = f.next
                 pages++
-                next = f.next ?: break
             }
-            if (pages >= MAX_SORT_PAGES) { sortCapped = true; nextUrl = next } else nextUrl = null
-        } catch (e: Exception) {
-            com.oasisreader.app.ui.Notice.show(context, "목록 전체를 받지 못했습니다: ${e.message}")
-        } finally {
+            if (pages >= MAX_SORT_PAGES) level.sortCapped = true
             loadingAll = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            level.failedMore.value = nextUrl   // the end of the list offers it again, not by itself
+            loadingAll = null
+            com.oasisreader.app.ui.Notice.show(context, "목록 전체를 받지 못했습니다: ${e.message}")
         }
     }
 
@@ -175,7 +184,7 @@ fun OpdsScreen(
         OpdsFeedBody(
             state, onRetry = { attempt++ }, onOpenSettings, extra, nextUrlState, sortState, sortDescState, gridState, sortPrefs,
             loadingAll, serverId, current, libBooks, byOpds, ownedSet, gatheringAll, progress, app, server, client,
-            path, paging, folder, rangeMenuState, detailState,
+            path, paging, folder, rangeMenuState, detailState, level,
         )
     }
 

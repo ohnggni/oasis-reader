@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +29,7 @@ import com.oasisreader.app.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +50,7 @@ internal fun OpdsFeedBody(
     libBooks: List<BookEntity>, byOpds: Map<String, BookEntity>, ownedSet: Set<String>, gatheringAll: Boolean,
     progress: Map<String, Float>, app: Context, server: Server, client: OpdsClient,
     path: OpdsPath, paging: OpdsPaging, folder: OpdsFolderActions,
-    rangeMenuState: MutableState<OpdsEntry?>, detailState: MutableState<OpdsEntry?>,
+    rangeMenuState: MutableState<OpdsEntry?>, detailState: MutableState<OpdsEntry?>, level: OpdsLevel,
 ) {
     val nextUrl by nextUrlState
     var sort by sortState
@@ -75,12 +75,12 @@ internal fun OpdsFeedBody(
             // some servers stamp every entry with the request time: then dates say nothing
             val datesUseful = remember(all.size, s) { datesMeaningful(all) }
             val effSort = if (!datesUseful && sort == CatalogSort.DATE) CatalogSort.SERVER else sort
-            val entries = remember(all.size, s, effSort, sortDesc) { sortEntries(all, effSort, sortDesc) }
+            val entries = remember(level, all.size, s, effSort, sortDesc) { sortEntries(all, effSort, sortDesc) }
             if (all.size > 1) {
                 SortBar(
                     sort = effSort, desc = sortDesc, loading = loadingAll, datesUseful = datesUseful,
                     onSort = { o, d -> sort = o; sortDesc = d; sortPrefs.edit().putString("sort", o.name).putBoolean("sort_desc", d).apply() },
-                    grid = grid, onGrid = { grid = it; sortPrefs.edit().putBoolean("grid", it).apply() },
+                    grid = grid, onGrid = { level.forgetPlace(); grid = it; sortPrefs.edit().putBoolean("grid", it).apply() },
                 )
             }
             // how many are here: books and folders (the server's count when it gives one)
@@ -122,8 +122,8 @@ internal fun OpdsFeedBody(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("항목이 없습니다", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else if (grid && entries.any { it.isBook || it.thumb != null }) Box(Modifier.fillMaxSize().navigationBarsPadding()) {   // 117: folders with pictures too
-                val tileState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            } else if (grid && entries.any { it.isBook || it.thumb != null }) key(level) { Box(Modifier.fillMaxSize().navigationBarsPadding()) {   // 117: folders with pictures too
+                val tileState = level.tiles
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                     state = tileState,
                     columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(112.dp),
@@ -152,8 +152,8 @@ internal fun OpdsFeedBody(
                 }
                 // 118: over what has been received; reaching the end brings the next page as before
                 FastScroller(remember(tileState) { tileState.scrollTarget() }, { labelOf(entries, it) })
-            } else Box(Modifier.fillMaxSize().navigationBarsPadding()) {
-                val rowState = rememberLazyListState()
+            } } else key(level) { Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+                val rowState = level.rows
                 LazyColumn(Modifier.fillMaxSize(), state = rowState) {
                     items(entries) { e ->
                         EntryRow(
@@ -177,7 +177,7 @@ internal fun OpdsFeedBody(
                     }
                 }
                 FastScroller(remember(rowState) { rowState.scrollTarget() }, { labelOf(entries, it) })
-            }
+            } }
         }
     }
 }

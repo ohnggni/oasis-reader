@@ -23,6 +23,12 @@ object RemoteAddress {
 
     fun nameOf(p: String): String = norm(p).substringAfterLast('/')
 
+    /** The folders from "/" down to [p]: ["/", "/a", "/a/b"] (뒤로 갈 때 자리를 찾는 단계, 119). */
+    fun steps(p: String): List<String> {
+        var at = ""
+        return listOf("/") + norm(p).split('/').filter { it.isNotEmpty() }.map { at = "$at/$it"; at }
+    }
+
     // A received book keeps "remote://<server id>/<path>" as its source (re-download, 다음 권).
     private const val PREFIX = "remote://"
     fun url(serverId: String, path: String) = PREFIX + serverId + norm(path)

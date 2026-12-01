@@ -2,6 +2,11 @@ package com.oasisreader.app.ui
 
 import kotlinx.coroutines.CoroutineScope
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.MutableState
 import android.content.Context
 import androidx.compose.foundation.layout.Box
@@ -48,27 +53,50 @@ internal class OpdsPath(
     }
 }
 
+/** One step of the catalog path: what came from the server and where the list stood (119). */
+internal class OpdsLevel {
+    val state = mutableStateOf<FeedState>(FeedState.Loading)
+    val extra = mutableStateListOf<OpdsEntry>()   // "more" pages appended
+    val nextUrl = mutableStateOf<String?>(null)
+    val loadingMore = mutableStateOf(false)
+    val moreArrived = mutableIntStateOf(0)        // pages "더 보기" has brought: a sort goes on after each
+    val failedMore = mutableStateOf<String?>(null)
+    val loadingAll = mutableStateOf<Int?>(null)   // entries loaded so far while fetching every page
+    var sortCapped = false                        // page limit hit: stop auto-fetching
+    // where the rows and the tiles stood
+    var rows = LazyListState()
+        private set
+    var tiles = LazyGridState()
+        private set
+
+    /** 목록 ↔ 타일 switched: both start at the top again. */
+    fun forgetPlace() { rows = LazyListState(); tiles = LazyGridState() }
+}
+
 /** The end of the list on screen: the next page comes by itself (a failed page waits for the button). */
 internal class OpdsPaging(
     private val context: Context,
     private val client: OpdsClient,
     private val scope: CoroutineScope,
-    private val extra: SnapshotStateList<OpdsEntry>,   // "more" pages appended
-    nextUrlState: MutableState<String?>, loadingMoreState: MutableState<Boolean>, failedMoreState: MutableState<String?>,
+    private val level: OpdsLevel,
 ) {
-    private var nextUrl by nextUrlState
-    var loadingMore by loadingMoreState
+    private var nextUrl by level.nextUrl
+    var loadingMore by level.loadingMore
         private set
-    var failedMore by failedMoreState
+    var failedMore by level.failedMore
         private set
 
+    /** Every page is being fetched (for a sort): the end of the list leaves it to that. */
+    val gathering: Boolean get() = level.loadingAll.value != null
+
     fun loadMore(more: String) {
-        if (loadingMore) return
+        if (loadingMore || gathering) return
         loadingMore = true
         scope.launch {
             try {
                 val f = client.fetch(more)
-                extra.addAll(f.entries); nextUrl = f.next; failedMore = null
+                level.extra.addAll(f.entries); nextUrl = f.next; failedMore = null
+                level.moreArrived.intValue++
             } catch (e: Exception) {
                 failedMore = more
                 com.oasisreader.app.ui.Notice.show(context, e.message ?: "불러오기 실패")
@@ -79,9 +107,9 @@ internal class OpdsPaging(
 
 @Composable
 internal fun OpdsMoreRow(more: String, paging: OpdsPaging) {
-    LaunchedEffect(more) { if (paging.failedMore != more) paging.loadMore(more) }
+    LaunchedEffect(more, paging.gathering) { if (paging.failedMore != more) paging.loadMore(more) }
     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-        if (paging.loadingMore) CircularProgressIndicator(Modifier.size(24.dp))
+        if (paging.loadingMore || paging.gathering) CircularProgressIndicator(Modifier.size(24.dp))
         else TextButton(onClick = { paging.loadMore(more) }) { Text(if (paging.failedMore == more) "다시 불러오기" else "더 보기") }
     }
 }

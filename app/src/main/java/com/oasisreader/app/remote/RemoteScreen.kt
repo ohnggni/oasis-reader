@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
@@ -34,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +56,8 @@ import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.data.db.AppDatabase
 import com.oasisreader.app.ui.DownloadControl
 import com.oasisreader.app.ui.EmojiButton
+import com.oasisreader.app.ui.LevelMemory
+import com.oasisreader.app.data.RemoteAddress
 import com.oasisreader.app.ui.MiniChip
 import com.oasisreader.app.ui.Notice
 import com.oasisreader.app.data.ShelfCollections
@@ -68,6 +72,14 @@ import kotlinx.coroutines.withContext
 /** 📂 있던 폴더 열기 for a file server: the folder to start in, once. */
 object RemoteNav {
     val pending = HashMap<String, String>()
+}
+
+/** One folder of the path: its listing and where the list stood (119). */
+private class RemoteLevel {
+    var items by mutableStateOf<List<RemoteFile>?>(null)
+    var listed by mutableStateOf<List<RemoteFile>>(emptyList())   // 109: the folder as it is, sidecars too
+    var audioHere by mutableStateOf(0)
+    val rows = LazyListState()
 }
 
 /** One connection for the screen, opened again when it broke (a NAS drops idle sessions). */
@@ -114,8 +126,9 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
 
     var root by remember { mutableStateOf<String?>(null) }
     var dir by remember { mutableStateOf<String?>(null) }
-    var items by remember { mutableStateOf<List<RemoteFile>?>(null) }
-    var listed by remember { mutableStateOf<List<RemoteFile>>(emptyList()) }   // 109: the folder as it is, sidecars too
+    // 119: the folder above is shown as it was left; a folder walked into again is listed anew
+    val levels = remember(serverId) { LevelMemory { RemoteLevel() } }
+    val level = levels.at(dir?.let { RemoteAddress.steps(it) } ?: listOf(""))
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     // 뒤로가기 (TODO 69): always the folder above, FTP/SFTP even above the address folder (up to "/").
@@ -128,7 +141,6 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
     var ask by remember { mutableStateOf<List<RemoteFile>?>(null) }
     var gathering by remember { mutableStateOf(false) }
     // 🎧 소장 오디오북 (TODO 30): sound files here, and the folder(s) to take as audiobooks
-    var audioHere by remember { mutableStateOf(0) }
     var audioAsk by remember { mutableStateOf<List<String>?>(null) }
     val progress by Downloads.progress.collectAsState()
     val owned by remember { db.books().observeOpdsIds() }.collectAsState(initial = emptyList())
@@ -145,18 +157,22 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
             error = e.message ?: e.javaClass.simpleName
         }
     }
-    LaunchedEffect(dir, reload) {
+    LaunchedEffect(level, reload) {
         val d = dir ?: return@LaunchedEffect
-        items = null; listed = emptyList(); error = null
+        error = null
+        if (level.items != null) { climbedFrom = null; return@LaunchedEffect }
+        level.listed = emptyList()
         try {
             val all = conn.use { it.list(d) }
-            listed = all
-            audioHere = all.count { !it.isDir && Remote.isAudioName(it.name) }
-            items = all
+            level.listed = all
+            level.audioHere = all.count { !it.isDir && Remote.isAudioName(it.name) }
+            level.items = all
                 .filter { it.isDir || it.isBook }
                 .filterNot { it.name.startsWith(".") }
                 .sortedWith(compareBy<RemoteFile> { !it.isDir }.thenComparator { a, b -> ShelfSearch.naturalCompare(a.name, b.name) })
             climbedFrom = null
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e   // left this folder while listing: not an error of the folder now on screen
         } catch (e: Exception) {
             val from = climbedFrom
             if (from != null && d == Remote.parent(from) && d != from) {
@@ -191,7 +207,7 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
 
     /** 109: [then] with the sidecar of a book of the folder on screen — at once when there can be none. */
     fun beside(f: RemoteFile, then: (Sidecar?) -> Unit) {
-        val folder = listed
+        val folder = level.listed
         if (!Sidecars.any(folder.map { it.name })) { then(null); return }
         scope.launch { then(runCatching { conn.use { Remote.sidecars(it, folder, listOf(f))[f.path] } }.getOrNull()) }
     }
@@ -220,7 +236,7 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
      */
     fun keep(picked: List<RemoteFile>, deep: Boolean, byFolder: Boolean, registerOnly: Boolean = false) {
         gathering = true
-        val here = listed
+        val here = level.listed
         scope.launch {
             try {
                 val books = ArrayList<RemoteFile>()
@@ -315,11 +331,11 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
             com.oasisreader.app.ui.HomeButton()
             if (selected.isNotEmpty()) {
                 EmojiButton("☑️", "모두 고르기") {
-                    val all = items.orEmpty()
+                    val all = level.items.orEmpty()
                     if (selected.size == all.size) selected.clear() else { selected.clear(); selected.addAll(all) }
                 }
             } else {
-                EmojiButton("🔄", "새로 고침") { reload++ }
+                EmojiButton("🔄", "새로 고침") { level.items = null; reload++ }
                 EmojiButton("⚙️", "연결 설정", onOpenSettings)
             }
         }
@@ -349,7 +365,8 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
                 }
             }
         }
-        val list = items
+        val list = level.items
+        val audioHere = level.audioHere
         val books = list.orEmpty().count { it.isBook }
         if (selected.isEmpty() && list != null && (list.any { it.isDir || it.isBook } || audioHere > 0)) Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -391,7 +408,7 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp),
                 )
-                else -> LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
+                else -> key(level) { LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), state = level.rows) {
                     items(list, key = { it.path }) { f ->
                         val url = Remote.url(serverId, f.path)
                         val isSel = f in selected
@@ -432,7 +449,7 @@ fun RemoteScreen(serverId: String, onBack: () -> Unit, onOpenSettings: () -> Uni
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                }
+                } }
             }
         }
         // selection: what to do with the picked ones
