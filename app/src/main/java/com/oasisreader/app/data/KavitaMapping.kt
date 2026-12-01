@@ -55,6 +55,11 @@ object KavitaMapping {
     fun version(body: String): String =
         (runCatching { Http.json.parseToJsonElement(body) }.getOrNull() as? JsonPrimitive)?.content ?: body.trim()
 
+    fun hasCover(of: KavitaCovered): Boolean = of.hasCoverImage == true || !of.coverImage.isNullOrBlank()
+
+    /** Neither field came: this server does not say. */
+    private fun coverUnsaid(of: KavitaCovered) = of.hasCoverImage == null && of.coverImage == null
+
     fun seriesCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/series-cover?seriesId=$id"
     fun volumeCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/volume-cover?volumeId=$id"
     fun chapterCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/chapter-cover?chapterId=$id"
@@ -79,7 +84,8 @@ object KavitaMapping {
         bookCount = -1,
         latestMtime = instant(s.lastChapterAddedUtc) ?: instant(s.lastChapterAdded),
         firstMtime = instant(s.created),
-        coverUrl = if (s.hasCoverImage) seriesCover(base, s.id) else null,
+        // asked for too when the server does not say: without a picture there it stays the colour box
+        coverUrl = if (hasCover(s) || coverUnsaid(s)) seriesCover(base, s.id) else null,
         seriesId = s.id,
     )
 
@@ -123,9 +129,9 @@ object KavitaMapping {
         base: String, seriesName: String, seriesId: Long, libraryId: Int, v: KavitaVolume, c: KavitaChapter, m: KavitaSeriesMetadata?,
     ): MetaBook {
         val cover = when {
-            c.minNumber != NONE && c.hasCoverImage -> chapterCover(base, c.id)
-            v.minNumber != NONE && v.minNumber != SPECIALS && v.hasCoverImage -> volumeCover(base, v.id)
-            c.hasCoverImage -> chapterCover(base, c.id)
+            c.minNumber != NONE && hasCover(c) -> chapterCover(base, c.id)
+            v.minNumber != NONE && v.minNumber != SPECIALS && hasCover(v) -> volumeCover(base, v.id)
+            hasCover(c) -> chapterCover(base, c.id)
             else -> seriesCover(base, seriesId)
         }
         val files = c.files.orEmpty()

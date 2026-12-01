@@ -150,6 +150,51 @@ class KavitaTest {
         assertFalse(KavitaMapping.page(base, items, "not json", 1, 50).hasMore)
     }
 
+    /** The release (v0.9.1.4) sends the cover's file name and no hasCoverImage. */
+    @Test fun releaseSeriesCovers() {
+        val items = Http.json.decodeFromString(
+            ListSerializer(KavitaSeries.serializer()),
+            """[{"id":2,"name":"a","libraryId":1,"coverImage":"v1_s2.png","primaryColor":"#101010","secondaryColor":null},
+              {"id":3,"name":"b","libraryId":1,"coverImage":""},
+              {"id":4,"name":"c","libraryId":1,"coverImage":null},
+              {"id":5,"name":"d","libraryId":1}]""",
+        )
+        assertEquals(
+            listOf(
+                "$base/api/Image/series-cover?seriesId=2",
+                null,                                        // said to have none
+                "$base/api/Image/series-cover?seriesId=4",   // nothing said: asked for
+                "$base/api/Image/series-cover?seriesId=5",
+            ),
+            KavitaMapping.page(base, items, null, 1, 50).items.map { it.coverUrl },
+        )
+    }
+
+    @Test fun releaseVolumeAndChapterCovers() {
+        val volumes = Http.json.decodeFromString(
+            ListSerializer(KavitaVolume.serializer()),
+            """[
+              {"id":5,"minNumber":1,"maxNumber":1,"coverImage":"v5.png","primaryColor":"#000000","chapters":[
+                {"id":31,"minNumber":-100000,"coverImage":"v5_c31.png"}]},
+              {"id":6,"minNumber":2,"maxNumber":2,"coverImage":"","chapters":[{"id":32,"minNumber":-100000,"coverImage":"v6_c32.png"}]},
+              {"id":7,"minNumber":3,"maxNumber":3,"coverImage":null,"chapters":[{"id":33,"minNumber":-100000,"coverImage":null}]},
+              {"id":9,"minNumber":-100000,"maxNumber":-100000,"coverImage":"v9.png","chapters":[
+                {"id":41,"minNumber":12,"maxNumber":12,"sortOrder":12,"coverImage":"v9_c41.png"},
+                {"id":42,"minNumber":13,"maxNumber":13,"sortOrder":13}]}
+            ]""",
+        )
+        assertEquals(
+            listOf(
+                "$base/api/Image/volume-cover?volumeId=5",
+                "$base/api/Image/chapter-cover?chapterId=32",
+                "$base/api/Image/series-cover?seriesId=2",
+                "$base/api/Image/chapter-cover?chapterId=41",
+                "$base/api/Image/series-cover?seriesId=2",   // a loose chapter without one
+            ),
+            KavitaMapping.books(base, "S", 2, 1, volumes, null).map { it.coverUrl },
+        )
+    }
+
     @Test fun sorting() {
         fun s(v: String) = KavitaMapping.sort(v).let { it.sortField to it.isAscending }
         assertEquals(2 to false, s("added_desc"))

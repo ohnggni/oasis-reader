@@ -3,11 +3,20 @@ package com.oasisreader.app.data
 import kotlinx.serialization.Serializable
 
 /**
- * Kavita's API (checked against its source, main 7fcf108, 2026-11): only the fields used here.
- * Strings and lists may be null or missing; unknown fields are ignored (Http.json).
+ * Kavita's API (checked against its source: release v0.9.1.4 and main 7fcf108): only the fields
+ * used here. Strings and lists may be null or missing; unknown fields are ignored (Http.json).
  */
 @Serializable
-data class KavitaLibrary(val id: Int, val name: String? = null, val type: Int = 0)
+data class KavitaLibrary(val id: Int, val name: String? = null, val type: Int = 0, val coverImage: String? = null)
+
+/**
+ * What says whether something has a cover: the release (v0.9.1.4) names the picture's file
+ * (coverImage), the development source says hasCoverImage instead. Asked with KavitaMapping.hasCover.
+ */
+interface KavitaCovered {
+    val hasCoverImage: Boolean?
+    val coverImage: String?
+}
 
 @Serializable
 data class KavitaSeries(
@@ -17,8 +26,9 @@ data class KavitaSeries(
     val created: String? = null,
     val lastChapterAdded: String? = null,
     val lastChapterAddedUtc: String? = null,
-    val hasCoverImage: Boolean = false,
-)
+    override val hasCoverImage: Boolean? = null,
+    override val coverImage: String? = null,
+) : KavitaCovered
 
 @Serializable
 data class KavitaFile(
@@ -54,8 +64,9 @@ data class KavitaChapter(
     val publishers: List<KavitaPerson>? = null,
     val genres: List<KavitaTag>? = null,
     val tags: List<KavitaTag>? = null,
-    val hasCoverImage: Boolean = false,
-)
+    override val hasCoverImage: Boolean? = null,
+    override val coverImage: String? = null,
+) : KavitaCovered
 
 @Serializable
 data class KavitaVolume(
@@ -64,8 +75,9 @@ data class KavitaVolume(
     val minNumber: Double = 0.0,
     val maxNumber: Double = 0.0,
     val chapters: List<KavitaChapter>? = null,
-    val hasCoverImage: Boolean = false,
-)
+    override val hasCoverImage: Boolean? = null,
+    override val coverImage: String? = null,
+) : KavitaCovered
 
 @Serializable
 data class KavitaSeriesMetadata(
