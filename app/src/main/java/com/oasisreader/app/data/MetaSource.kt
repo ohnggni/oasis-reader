@@ -20,8 +20,8 @@ interface MetaSource {
     /** Volumes found by a search, across series. */
     suspend fun books(libraryId: String?, q: String?, sort: String, page: Int, limit: Int, format: String? = null): MetaPage<MetaBook>
 
-    /** The volumes of one series. */
-    suspend fun seriesBooks(libraryId: String?, series: String, format: String? = null): List<MetaBook>
+    /** The volumes of one series; [seriesId] for a source that numbers them. */
+    suspend fun seriesBooks(libraryId: String?, series: String, seriesId: Long? = null, format: String? = null): List<MetaBook>
 
     suspend fun book(id: Long): MetaBook
 

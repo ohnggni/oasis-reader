@@ -77,7 +77,7 @@ internal fun SeriesDetail(
         error = null
         books = try {
             // volume order: natural sort of the clean titles ("2권" before "10권")
-            api.seriesBooks(series.libraryId.toString(), series.seriesName, format)
+            api.seriesBooks(series.libraryId.toString(), series.seriesName, series.seriesId, format)
                 .sortedWith { a, b -> ComicParser.naturalOrder.compare(a.name, b.name) }
         } catch (e: Exception) { error = e.message; null }
     }

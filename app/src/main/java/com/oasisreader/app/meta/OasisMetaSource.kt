@@ -24,7 +24,7 @@ class OasisMetaSource(private val api: MetaApi) : MetaSource {
         api.series(libraryId, q, sort, page, format = format)
     override suspend fun books(libraryId: String?, q: String?, sort: String, page: Int, limit: Int, format: String?): MetaPage<MetaBook> =
         api.books(libraryId, null, q, sort, page, limit, format)
-    override suspend fun seriesBooks(libraryId: String?, series: String, format: String?): List<MetaBook> =
+    override suspend fun seriesBooks(libraryId: String?, series: String, seriesId: Long?, format: String?): List<MetaBook> =
         api.books(libraryId, series, null, "title", 1, 500, format = format).items
     override suspend fun book(id: Long): MetaBook = api.book(id)
     override fun downloadUrl(b: MetaBook): String? = api.downloadUrl(b)

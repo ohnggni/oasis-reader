@@ -1,0 +1,98 @@
+package com.oasisreader.app.data
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Kavita's API (checked against its source, main 7fcf108, 2026-11): only the fields used here.
+ * Strings and lists may be null or missing; unknown fields are ignored (Http.json).
+ */
+@Serializable
+data class KavitaLibrary(val id: Int, val name: String? = null, val type: Int = 0)
+
+@Serializable
+data class KavitaSeries(
+    val id: Long,
+    val name: String? = null,
+    val libraryId: Int = 0,
+    val created: String? = null,
+    val lastChapterAdded: String? = null,
+    val lastChapterAddedUtc: String? = null,
+    val hasCoverImage: Boolean = false,
+)
+
+@Serializable
+data class KavitaFile(
+    val filePath: String? = null,
+    val bytes: Long = 0,
+    val format: Int = 2,            // 0 image · 1 archive · 2 unknown · 3 epub · 4 pdf
+    val extension: String? = null,
+)
+
+@Serializable
+data class KavitaPerson(val name: String? = null)
+
+@Serializable
+data class KavitaTag(val title: String? = null)
+
+@Serializable
+data class KavitaChapter(
+    val id: Long,
+    val range: String? = null,
+    val minNumber: Double = 0.0,
+    val maxNumber: Double = 0.0,
+    val sortOrder: Double = 0.0,
+    val pages: Int = 0,
+    val isSpecial: Boolean = false,
+    val title: String? = null,
+    val titleName: String? = null,
+    val summary: String? = null,
+    val isbn: String? = null,
+    val releaseDate: String? = null,
+    val createdUtc: String? = null,
+    val files: List<KavitaFile>? = null,
+    val writers: List<KavitaPerson>? = null,
+    val publishers: List<KavitaPerson>? = null,
+    val genres: List<KavitaTag>? = null,
+    val tags: List<KavitaTag>? = null,
+    val hasCoverImage: Boolean = false,
+)
+
+@Serializable
+data class KavitaVolume(
+    val id: Long,
+    val name: String? = null,
+    val minNumber: Double = 0.0,
+    val maxNumber: Double = 0.0,
+    val chapters: List<KavitaChapter>? = null,
+    val hasCoverImage: Boolean = false,
+)
+
+@Serializable
+data class KavitaSeriesMetadata(
+    val summary: String? = null,
+    val genres: List<KavitaTag>? = null,
+    val tags: List<KavitaTag>? = null,
+    val writers: List<KavitaPerson>? = null,
+    val publishers: List<KavitaPerson>? = null,
+    val releaseYear: Int = 0,
+)
+
+/** The response header "Pagination" of a paged list. */
+@Serializable
+data class KavitaPaging(val currentPage: Int = 1, val itemsPerPage: Int = 0, val totalItems: Int = 0, val totalPages: Int = 0)
+
+// ── what is asked of /api/Series/all-v2 ─────────────────────────
+
+@Serializable
+data class KavitaStatement(val comparison: Int, val field: Int, val value: String)
+
+@Serializable
+data class KavitaSort(val sortField: Int, val isAscending: Boolean)
+
+@Serializable
+data class KavitaFilter(
+    val statements: List<KavitaStatement>,
+    val combination: Int = 1,       // and
+    val sortOptions: KavitaSort,
+    val limitTo: Int = 0,
+)

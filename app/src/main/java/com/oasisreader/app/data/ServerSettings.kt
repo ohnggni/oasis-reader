@@ -19,6 +19,9 @@ data class Server(
     /** A file server (WebDAV · SFTP · SMB · FTP), browsed by folders instead of a catalog. */
     val isRemote get() = proto.isNotEmpty()
 
+    /** A Kavita server: [url] is its plain address, [password] its Auth Key. */
+    val isKavita get() = metaDb == Kavita.KIND && !isRemote
+
     /** A bookoasis audiobook library (its web API, not OPDS). */
     val isAudiobook get() = metaDb == ServerSettings.AUDIOBOOK
 

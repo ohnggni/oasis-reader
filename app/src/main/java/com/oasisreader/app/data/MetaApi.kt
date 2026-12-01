@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -27,6 +28,7 @@ data class MetaSeries(
     @SerialName("first_mtime") val firstMtime: String? = null,
     @SerialName("first_book_id") val firstBookId: Long? = null,
     @SerialName("cover_url") val coverUrl: String? = null,   // optional: bookoasis thumbnail path of the first book
+    @Transient val seriesId: Long? = null,                   // a source that numbers its series (Kavita)
 )
 
 @Serializable
@@ -57,6 +59,7 @@ data class MetaBook(
     @SerialName("published_date") val publishedDate: String? = null,   // YYYY-MM-DD
     @SerialName("badges") val badges: List<String>? = null,
     @SerialName("original_title") val originalTitle: String? = null,   // of a translated book
+    @Transient val seriesId: Long? = null,                             // a source that numbers its series (Kavita)
 ) {
     val contentId: String? get() = (contentIdRaw as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
     val about: BookAbout get() = BookAbout.of(publisher, publishedDate, paperPages, isbn, categories, tags, description, originalTitle)
