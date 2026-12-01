@@ -1,6 +1,7 @@
 package com.oasisreader.app
 
 import com.oasisreader.app.data.Acquisition
+import com.oasisreader.app.data.BookOrigin
 import com.oasisreader.app.data.Http
 import com.oasisreader.app.data.Kavita
 import com.oasisreader.app.data.KavitaApi
@@ -14,6 +15,7 @@ import com.oasisreader.app.data.KavitaVolume
 import com.oasisreader.app.data.OpdsEntry
 import com.oasisreader.app.data.OpdsFeed
 import com.oasisreader.app.data.Server
+import com.oasisreader.app.data.ServerSettings
 import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -92,6 +94,28 @@ class KavitaTest {
     }
 
     private fun server() = Server("s1", "n", base, "", key, "", Kavita.KIND)
+
+    @Test fun serverEntry() {
+        val k = server()
+        assertTrue(k.isKavita && k.isComplete && k.hasMeta)
+        assertEquals("$base/api/opds/${Kavita.KEY_MARK}", k.catalogUrl)
+        assertFalse(k.copy(password = "").isComplete)
+        val plain = Server("s2", "m", "https://k.example.com/opds", "u", "p")
+        assertFalse(plain.isKavita || plain.hasMeta)
+        assertEquals(plain.url, plain.catalogUrl)
+        val all = listOf(plain, k)
+        assertEquals("s1", ServerSettings.pick(all, "$base/api/Download/chapter?chapterId=1")?.id)
+        assertEquals("s1", ServerSettings.pick(all, "${k.catalogUrl}/series/1/volume/2/chapter/3/download/a.cbz")?.id)
+        assertEquals("s2", ServerSettings.pick(all, "https://k.example.com/opds/download/general/1")?.id)
+        assertNull(ServerSettings.pick(listOf(k), "https://k.example.com/opds/download/general/1"))
+    }
+
+    @Test fun originKeepsTheSeriesNumber() {
+        val o = BookOrigin.decode(BookOrigin.meta("s1", "S", 1, 2L))!!
+        assertEquals(2L, o.seriesId)
+        // as before for oasis-meta: nothing new is written
+        assertFalse(BookOrigin.meta("s1", "S", 1)!!.contains("seriesId"))
+    }
 
     @Test fun libraries() {
         val l = Http.json.decodeFromString(

@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.oasisreader.app.ui.FastScroller
+import com.oasisreader.app.ui.scrollTarget
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -78,7 +81,7 @@ internal fun SeriesDetail(
         books = try {
             // volume order: natural sort of the clean titles ("2권" before "10권")
             api.seriesBooks(series.libraryId.toString(), series.seriesName, series.seriesId, format)
-                .sortedWith { a, b -> ComicParser.naturalOrder.compare(a.name, b.name) }
+                .let { l -> if (api.ordersBooks) l else l.sortedWith { a, b -> ComicParser.naturalOrder.compare(a.name, b.name) } }
         } catch (e: Exception) { error = e.message; null }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -117,13 +120,17 @@ internal fun SeriesDetail(
                     )
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
-                    items(list, key = { it.id }) { b ->
-                        BookRow(b, api, owned = api.downloadUrl(b) in ownedSet, progress = progress[api.key(b)],
-                            showSeries = false, onClick = { onBook(b) }, onAction = { onAction(b) },
-                            onLongClick = if (b.readable && list.size > 1) ({ rangeMenu = b }) else null)
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+                    val rows = rememberLazyListState()
+                    LazyColumn(Modifier.fillMaxSize(), state = rows) {
+                        items(list, key = { it.id }) { b ->
+                            BookRow(b, api, owned = api.downloadUrl(b) in ownedSet, progress = progress[api.key(b)],
+                                showSeries = false, onClick = { onBook(b) }, onAction = { onAction(b) },
+                                onLongClick = if (b.readable && list.size > 1) ({ rangeMenu = b }) else null)
+                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                     }
+                    if (api.keepsPlace) FastScroller(remember(rows) { rows.scrollTarget() })
                 }
             }
         }

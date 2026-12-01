@@ -38,7 +38,7 @@ internal fun MetaFilterRow(
     app: Context, serverId: String, prefs: SharedPreferences, libraries: List<MetaLibrary>?,
     libIdsState: MutableState<Set<Int>>, fmtKeysState: MutableState<Set<String>>, presetsState: MutableState<List<CatalogPreset>>,
     savingPresetState: MutableState<Boolean>, sortState: MutableState<SeriesSort>, sortDescState: MutableState<Boolean>,
-    activeQuery: String, searchBooks: Boolean,
+    activeQuery: String, searchBooks: Boolean, filtersFormats: Boolean,
 ) {
     var libIds by libIdsState
     var fmtKeys by fmtKeysState
@@ -97,7 +97,7 @@ internal fun MetaFilterRow(
                 androidx.compose.material3.DropdownMenuItem(text = { Text("완료", color = MaterialTheme.colorScheme.primary) }, onClick = { libOpen = false })
             }
         }
-        FormatFilterChip(fmtKeys) { setFormats(it) }
+        if (filtersFormats) FormatFilterChip(fmtKeys) { setFormats(it) }
         if (!(activeQuery.isNotBlank() && searchBooks)) {
             com.oasisreader.app.ui.SortChip(
                 options = SeriesSort.entries, selected = sort, desc = sortDesc,
@@ -115,6 +115,7 @@ internal fun MetaCountRow(
     prefs: SharedPreferences, loading: Boolean, seriesEmpty: Boolean, booksEmpty: Boolean, seriesCount: Int, bookCount: Int,
     hasMore: Boolean, total: Int?, totalBooks: Int?, activeQuery: String,
     searchBooksState: MutableState<Boolean>, seriesListState: MutableState<Boolean>, seriesTileState: MutableIntState,
+    searchesBooks: Boolean,
 ) {
     var searchBooks by searchBooksState
     var seriesList by seriesListState
@@ -137,7 +138,7 @@ internal fun MetaCountRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp),
             )
         }
-        if (activeQuery.isNotBlank()) {
+        if (activeQuery.isNotBlank() && searchesBooks) {
             com.oasisreader.app.ui.MiniChip("📚 시리즈", selected = !searchBooks, onClick = { searchBooks = false })
             com.oasisreader.app.ui.MiniChip("📕 권", selected = searchBooks, onClick = { searchBooks = true })
         }

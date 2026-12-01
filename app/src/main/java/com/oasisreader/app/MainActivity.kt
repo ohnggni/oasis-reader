@@ -285,7 +285,7 @@ private fun App() {
             com.oasisreader.app.data.BookOrigin.META -> {
                 val series = o.series ?: return
                 val lib = o.library ?: return
-                com.oasisreader.app.meta.MetaCatalogNav.pending[sid] = com.oasisreader.app.data.MetaSeries(lib, series)
+                com.oasisreader.app.meta.MetaCatalogNav.pending[sid] = com.oasisreader.app.data.MetaSeries(lib, series, seriesId = o.seriesId)
                 route = Route.CATALOG_OF + sid
             }
             com.oasisreader.app.data.BookOrigin.REMOTE -> {
@@ -313,7 +313,8 @@ private fun App() {
             val raw = route.startsWith(Route.OPDS_OF)
             val sid = route.removePrefix(if (raw) Route.OPDS_OF else Route.CATALOG_OF)
             val many = remember(sid) { ServerSettings(app).all().size > 1 }
-            val hasMeta = remember(sid, route) { ServerSettings(app).get(sid)?.metaUrl?.isNotBlank() == true }
+            val hasMeta = remember(sid, route) { ServerSettings(app).get(sid)?.hasMeta == true }
+            val isKavita = remember(sid, route) { ServerSettings(app).get(sid)?.isKavita == true }
             val isAudio = remember(sid, route) { ServerSettings(app).get(sid)?.isAudiobook == true }
             val isRemote = remember(sid, route) { ServerSettings(app).get(sid)?.isRemote == true }
             if (isRemote) key(sid) {
@@ -346,7 +347,8 @@ private fun App() {
                     onBack = { route = if (raw && hasMeta) Route.CATALOG_OF + sid else if (many) Route.CATALOG else Route.LIBRARY },
                     onOpenSettings = { openServer(route, sid) },
                     onOpenBook = { id -> route = Route.READER + id },
-                    onOrganized = if (hasMeta) ({ route = Route.CATALOG_OF + sid }) else null,
+                    // Kavita has no tabs between the two (its catalog has a 📂 button; back returns to it)
+                    onOrganized = if (hasMeta && !isKavita) ({ route = Route.CATALOG_OF + sid }) else null,
                 )
             }
         }

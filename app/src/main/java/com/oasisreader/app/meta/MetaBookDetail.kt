@@ -131,7 +131,7 @@ internal fun BookDetail(
             }
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(8.dp))
-            InfoLine("저자", b.author?.ifBlank { null }?.let { "$it  (서버 데이터라 틀릴 수 있습니다)" }, labels)
+            InfoLine("저자", b.author?.ifBlank { null }?.let { if (api.authorMayBeWrong) "$it  (서버 데이터라 틀릴 수 있습니다)" else it }, labels)
             InfoLine("원제", about.originalTitle, labels)
             InfoLine("출판사", about.publisher, labels)
             InfoLine("출간일", about.publishedDate, labels)
@@ -144,7 +144,9 @@ internal fun BookDetail(
             InfoLine("쪽수", b.pageCount?.let { "${it}쪽" }, labels)
             InfoLine("올라온 날", metaDate(b.fileMtime), labels)
             InfoLine("파일명", b.fileName, labels)
-            if (about.tags.isNotEmpty()) FlowRow(
+            // keywords are buttons only where volumes can be searched by them
+            if (!api.searchesBooks) InfoLine("키워드", about.tags.joinToString(" · "), labels)
+            else if (about.tags.isNotEmpty()) FlowRow(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {

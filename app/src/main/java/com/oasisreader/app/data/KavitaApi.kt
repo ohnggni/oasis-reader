@@ -56,6 +56,12 @@ class KavitaApi(override val server: Server) : MetaSource {
     private val base = server.url.trim().trimEnd('/')
     private val http by lazy { KavitaHttp.client(base, server.password) }
 
+    override val viewTabs get() = false
+    override val searchesBooks get() = false
+    override val filtersFormats get() = false
+    override val ordersBooks get() = true
+    override val keepsPlace get() = true
+
     private fun address(path: String, params: Map<String, Any?> = emptyMap()) =
         (base + path).toHttpUrlOrNull()?.newBuilder()?.apply {
             params.forEach { (k, v) -> if (v != null) addQueryParameter(k, v.toString()) }

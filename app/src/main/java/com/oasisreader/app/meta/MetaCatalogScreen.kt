@@ -102,6 +102,8 @@ fun MetaCatalogScreen(
     val seriesList by seriesListState
     val seriesTileState = remember { mutableIntStateOf(prefs.getInt("series_tile", SERIES_TILE_DEFAULT).let { v -> SERIES_TILE_STEPS.minBy { kotlin.math.abs(it - v) } }) }
     val seriesTile by seriesTileState
+    // 119: the list stays where it was while a series is open; 목록 ↔ 타일 starts at the top
+    val place = remember(seriesList) { if (api.keepsPlace) MetaPlace() else null }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var openSeries by remember { mutableStateOf<MetaSeries?>(MetaCatalogNav.pending.remove(serverId)) }   // 📂 있던 폴더 열기 opens a series
@@ -179,13 +181,14 @@ fun MetaCatalogScreen(
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TopBar(server.name, onBack = onBack) {
             com.oasisreader.app.ui.HomeButton()
+            if (!api.viewTabs) EmojiButton("📂", "OPDS 폴더로 보기", onOpdsFolders)
             EmojiButton("⚙️", "서버 설정", onOpenSettings)
         }
-        com.oasisreader.app.ui.CatalogViewSwitch(organized = true, onOrganized = {}, onFolders = onOpdsFolders)
+        if (api.viewTabs) com.oasisreader.app.ui.CatalogViewSwitch(organized = true, onOrganized = {}, onFolders = onOpdsFolders)
         com.oasisreader.app.ui.CompactSearchField(
             value = query,
             onValueChange = { query = it; if (it.isBlank()) activeQuery = "" },
-            placeholder = "시리즈·제목·저자 검색",
+            placeholder = if (api.searchesBooks) "시리즈·제목·저자 검색" else "시리즈 검색",
             onSearch = {
                 activeQuery = query.trim()
                 // results take the screen: put the keyboard away
@@ -193,10 +196,10 @@ fun MetaCatalogScreen(
             },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
         )
-        MetaFilterRow(app, serverId, prefs, libraries, libIdsState, fmtKeysState, presetsState, savingPresetState, sortState, sortDescState, activeQuery, searchBooks)
+        MetaFilterRow(app, serverId, prefs, libraries, libIdsState, fmtKeysState, presetsState, savingPresetState, sortState, sortDescState, activeQuery, searchBooks, api.filtersFormats)
         MetaCountRow(
             prefs, loading, seriesItems.isEmpty(), bookItems.isEmpty(), seriesItems.size, bookItems.size, hasMore, total, totalBooks,
-            activeQuery, searchBooksState, seriesListState, seriesTileState,
+            activeQuery, searchBooksState, seriesListState, seriesTileState, api.searchesBooks,
         )
 
         MetaResults(
@@ -204,7 +207,7 @@ fun MetaCatalogScreen(
             seriesList, seriesTile, loading, hasMore, page, ownedSet, progress,
             onRetry = { reload++ }, onOpdsFolders = onOpdsFolders, onOpenSettings = onOpenSettings,
             onSeries = { openSeries = it }, onBook = { openBook = it }, onAction = actions::openOrDownload,
-            onMore = { scope.launch { loader.loadPage(page + 1) } },
+            onMore = { scope.launch { loader.loadPage(page + 1) } }, place = place,
         )
     }
     MetaBookOverlay(openBookState, api, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)

@@ -57,7 +57,7 @@ fun OpdsScreen(
     // navigation stack of catalog pages
     // 📂 있던 폴더 열기 (from a book) starts right in that folder
     val startAt = remember(serverId) { OpdsFavorites.pending.remove(serverId)?.takeIf { it.urls.isNotEmpty() && it.urls.size == it.labels.size } }
-    val stack = remember { mutableStateListOf(*(startAt?.urls ?: listOf(server.url)).toTypedArray()) }
+    val stack = remember { mutableStateListOf(*(startAt?.urls ?: listOf(server.catalogUrl)).toTypedArray()) }
     val labels = remember { mutableStateListOf(*(startAt?.labels ?: listOf(server.name)).toTypedArray()) }   // folder name shown for each stack level
     val path = OpdsPath(server.id, stack, labels)
     // 119: each step keeps its list and place, so coming back shows it as it was left

@@ -62,12 +62,14 @@ internal class MetaPageLoader(
             } else {
                 val r = api.series(libParam, activeQuery.ifBlank { null }, sort.api(sortDesc), p, format = fmtParam)
                 if (p == 1) { seriesItems.clear(); total = r.total; totalBooks = r.totalBooks }
-                seriesItems.addAll(r.items); hasMore = r.hasMore
+                // a numbered series that moved between pages (new files meanwhile) is not listed twice
+                val have = seriesItems.mapNotNullTo(HashSet()) { it.seriesId }
+                seriesItems.addAll(r.items.filter { it.seriesId == null || it.seriesId !in have }); hasMore = r.hasMore
             }
             page = p
         } catch (e: Exception) {
             error = (e.message ?: e.javaClass.simpleName) +
-                (if (libIds.size > 1 || fmtKeys.isNotEmpty()) "\n(여러 카테고리·형식 필터는 서버의 oasis-meta 최신 버전이 필요합니다)" else "")
+                (api.filterErrorHint?.takeIf { libIds.size > 1 || fmtKeys.isNotEmpty() }?.let { "\n$it" } ?: "")
         } finally {
             loading = false
         }
@@ -95,7 +97,7 @@ internal class MetaShelfActions(
         val href = api.downloadUrl(b) ?: return
         if (href in ownedSet) scope.launch { db.books().findBySource(null, href)?.let { onOpenBook(it.id) } }
         else WifiAsk.run(app) { mobile ->
-            Downloads.startUrl(app, server, api.key(b), href, b.name, pinned = false, onDone = { onOpenBook(it.id) }, origin = com.oasisreader.app.data.BookOrigin.meta(server.id, b.seriesName, b.libraryId), mobile = mobile)
+            Downloads.startUrl(app, server, api.key(b), href, b.name, pinned = false, onDone = { onOpenBook(it.id) }, origin = com.oasisreader.app.data.BookOrigin.meta(server.id, b.seriesName, b.libraryId, b.seriesId), mobile = mobile)
         }
     }
 
@@ -106,7 +108,7 @@ internal class MetaShelfActions(
     private fun keep(b: MetaBook, quiet: Boolean, collectionId: String?, ask: ((Boolean) -> Unit) -> Unit) {
         val href = api.downloadUrl(b) ?: return
         fun receive() = ask { mobile ->
-            Downloads.startUrl(app, server, api.key(b), href, b.name, collectionId = collectionId, origin = com.oasisreader.app.data.BookOrigin.meta(server.id, b.seriesName, b.libraryId), mobile = mobile)
+            Downloads.startUrl(app, server, api.key(b), href, b.name, collectionId = collectionId, origin = com.oasisreader.app.data.BookOrigin.meta(server.id, b.seriesName, b.libraryId, b.seriesId), mobile = mobile)
         }
         if (href in ownedSet) scope.launch {
             val book = db.books().findBySource(null, href) ?: return@launch
@@ -162,7 +164,7 @@ internal class MetaShelfActions(
             scope.launch { db.books().findBySource(null, href)?.let { onOpenBook(it.id) } }
         } else {
             WifiAsk.run(app) { mobile ->
-                Downloads.startUrl(app, server, api.key(b), href, b.name, origin = com.oasisreader.app.data.BookOrigin.meta(server.id, b.seriesName, b.libraryId), mobile = mobile)
+                Downloads.startUrl(app, server, api.key(b), href, b.name, origin = com.oasisreader.app.data.BookOrigin.meta(server.id, b.seriesName, b.libraryId, b.seriesId), mobile = mobile)
             }
         }
     }

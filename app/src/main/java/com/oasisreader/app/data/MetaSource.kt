@@ -9,6 +9,15 @@ import android.content.Context
 interface MetaSource {
     val server: Server
 
+    // what the screens leave out, or add, for a source (120)
+    val viewTabs: Boolean get() = true           // 📚 시리즈별 · 📂 폴더별 tabs; else a 📂 button in the top bar
+    val searchesBooks: Boolean get() = true      // volumes can be searched across series (keywords too)
+    val filtersFormats: Boolean get() = true
+    val ordersBooks: Boolean get() = false       // seriesBooks comes in reading order already
+    val keepsPlace: Boolean get() = false        // long lists: the scroller, and the place when come back to
+    val authorMayBeWrong: Boolean get() = false
+    val filterErrorHint: String? get() = null    // added to a failed list when several filters are on
+
     /** progress / dedupe key of a book */
     fun key(b: MetaBook): String
 

@@ -24,6 +24,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.remember
+import com.oasisreader.app.data.ShelfSearch
+import com.oasisreader.app.ui.FastScroller
+import com.oasisreader.app.ui.scrollTarget
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +51,7 @@ internal fun MetaResults(
     page: Int, ownedSet: Set<String>, progress: Map<String, Float>,
     onRetry: () -> Unit, onOpdsFolders: () -> Unit, onOpenSettings: () -> Unit,
     onSeries: (MetaSeries) -> Unit, onBook: (MetaBook) -> Unit, onAction: (MetaBook) -> Unit, onMore: () -> Unit,
+    place: MetaPlace? = null,
 ) {
     // how many match: from the server when it says, else what is loaded so far
     // where the search looked: the chosen categories, or all of them (same-named books, e.g. a novel
@@ -78,8 +85,10 @@ internal fun MetaResults(
             }
             item { MoreFooter(loading, hasMore, empty = bookItems.isEmpty(), autoKey = page, onMore = onMore) }
         }
-        seriesList -> LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
-            items(seriesItems.size, key = { i -> seriesItems[i].libraryId.toString() + "|" + seriesItems[i].seriesName }) { i ->
+        seriesList -> Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+          val rows = place?.rows ?: rememberLazyListState()
+          LazyColumn(Modifier.fillMaxSize(), state = rows) {
+            items(seriesItems.size, key = { i -> seriesKey(seriesItems[i]) }) { i ->
                 val s = seriesItems[i]
                 Row(
                     Modifier.fillMaxWidth().clickable { onSeries(s) }.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -90,7 +99,7 @@ internal fun MetaResults(
                     Column(Modifier.weight(1f)) {
                         Text(s.seriesName, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            listOfNotNull(libNames[s.libraryId]?.let { "📁 $it" }, "${s.bookCount}권", metaDate(s.latestMtime)).joinToString(" · "),
+                            seriesLine(s, libNames[s.libraryId]),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -99,15 +108,20 @@ internal fun MetaResults(
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             }
             item { MoreFooter(loading, hasMore, empty = seriesItems.isEmpty(), autoKey = page, onMore = onMore) }
+          }
+          if (place != null) FastScroller(remember(rows) { rows.scrollTarget() }, { seriesInitial(seriesItems, it) })
         }
-        else -> LazyVerticalGrid(
+        else -> Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+          val tiles = place?.tiles ?: rememberLazyGridState()
+          LazyVerticalGrid(
+            state = tiles,
             columns = GridCells.Adaptive(seriesTile.dp),
             contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(if (seriesTile < 100) 8.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (seriesTile < 100) 12.dp else 16.dp),
-            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-        ) {
-            items(seriesItems.size, key = { i -> seriesItems[i].libraryId.toString() + "|" + seriesItems[i].seriesName }) { i ->
+            modifier = Modifier.fillMaxSize(),
+          ) {
+            items(seriesItems.size, key = { i -> seriesKey(seriesItems[i]) }) { i ->
                 val s = seriesItems[i]
                 Column(Modifier.clickable { onSeries(s) }) {
                     MetaCover(
@@ -117,7 +131,7 @@ internal fun MetaResults(
                     Spacer(Modifier.height(4.dp))
                     Text(com.oasisreader.app.data.ShelfSearch.breakAnywhere(s.seriesName), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOfNotNull("${s.bookCount}권", metaDate(s.latestMtime)).joinToString(" · "),
+                        seriesLine(s),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -126,9 +140,14 @@ internal fun MetaResults(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 MoreFooter(loading, hasMore, empty = seriesItems.isEmpty(), autoKey = page, onMore = onMore)
             }
+          }
+          if (place != null) FastScroller(remember(tiles) { tiles.scrollTarget() }, { seriesInitial(seriesItems, it) })
         }
     }
 }
+
+/** The fast-scroll bubble: the series name's initial, like the 서재. */
+private fun seriesInitial(list: List<MetaSeries>, i: Int): String? = list.getOrNull(i)?.let { ShelfSearch.initial(it.seriesName) }
 
 @Composable
 private fun MoreFooter(loading: Boolean, hasMore: Boolean, empty: Boolean, autoKey: Int, onMore: () -> Unit) {

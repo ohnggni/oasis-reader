@@ -18,6 +18,8 @@ class OasisMetaSource(private val api: MetaApi) : MetaSource {
     private val opds = OpdsClient(api.server)
 
     override val server: Server get() = api.server
+    override val authorMayBeWrong get() = true
+    override val filterErrorHint get() = "(여러 카테고리·형식 필터는 서버의 oasis-meta 최신 버전이 필요합니다)"
     override fun key(b: MetaBook) = api.key(b)
     override suspend fun libraries(): List<MetaLibrary> = api.libraries()
     override suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String?): MetaPage<MetaSeries> =

@@ -50,5 +50,19 @@ internal fun MetaCover(api: MetaSource, coverPath: String?, bookId: Long?, name:
     RemoteCover(url, name, load = { api.coverBytes(it) }, modifier = modifier)
 }
 
+/** Where the series rows and tiles stand, for a source whose lists keep their place (119). */
+internal class MetaPlace {
+    val rows = androidx.compose.foundation.lazy.LazyListState()
+    val tiles = androidx.compose.foundation.lazy.grid.LazyGridState()
+}
+
+/** What the list shows under a series: its volumes when the source counts them, and the date. */
+internal fun seriesLine(s: com.oasisreader.app.data.MetaSeries, library: String? = null): String =
+    listOfNotNull(library?.let { "📁 $it" }, s.bookCount.takeIf { it >= 0 }?.let { "${it}권" }, metaDate(s.latestMtime)).joinToString(" · ")
+
+/** A list's key: the series' number when it has one (two may share a name), else category and name. */
+internal fun seriesKey(s: com.oasisreader.app.data.MetaSeries): String =
+    s.seriesId?.let { "#$it" } ?: (s.libraryId.toString() + "|" + s.seriesName)
+
 internal val SERIES_TILE_STEPS = listOf(80, 96, 112, 130, 150, 176)
 internal const val SERIES_TILE_DEFAULT = 112

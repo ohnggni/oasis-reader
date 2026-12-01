@@ -25,6 +25,7 @@ data class BookOrigin(
     val labels: List<String> = emptyList(),
     val series: String? = null,
     val library: Int? = null,
+    val seriesId: Long? = null,     // a catalog source that numbers its series (Kavita)
     val tree: String? = null,
     val folder: String? = null,
 ) {
@@ -45,8 +46,8 @@ data class BookOrigin(
         fun opds(serverId: String, urls: List<String>, labels: List<String>): String? =
             if (urls.isEmpty()) null else BookOrigin(OPDS, serverId, urls, labels).encode()
 
-        fun meta(serverId: String, series: String?, library: Int?): String? =
-            series?.ifBlank { null }?.let { BookOrigin(META, serverId, series = it, library = library).encode() }
+        fun meta(serverId: String, series: String?, library: Int?, seriesId: Long? = null): String? =
+            series?.ifBlank { null }?.let { BookOrigin(META, serverId, series = it, library = library, seriesId = seriesId).encode() }
 
         fun folder(tree: String, folder: String): String = BookOrigin(FOLDER, tree = tree, folder = folder).encode()
 
@@ -128,9 +129,9 @@ object NextVolumes {
             BookOrigin.META -> {
                 val server = ServerSettings(app).get(o.server) ?: return null
                 val api = MetaSources.of(server)
-                val list = api.seriesBooks(o.library?.toString(), o.series.orEmpty())
+                val list = api.seriesBooks(o.library?.toString(), o.series.orEmpty(), o.seriesId)
                     .filter { it.readable }
-                    .sortedWith { a, b -> ShelfSearch.naturalCompare(a.name, b.name) }
+                    .let { l -> if (api.ordersBooks) l else l.sortedWith { a, b -> ShelfSearch.naturalCompare(a.name, b.name) } }
                 val i = list.indexOfFirst { api.downloadUrl(it) == book.sourceUrl || api.key(it) == book.opdsId }
                 if (i < 0) return null
                 val m = list.getOrNull(i + step) ?: return null

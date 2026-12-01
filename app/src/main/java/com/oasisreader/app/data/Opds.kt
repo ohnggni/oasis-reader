@@ -72,8 +72,11 @@ data class OpdsFeed(
  */
 class OpdsClient(private val server: Server) {
 
+    /** Kavita: its key goes along as a header, and into the addresses kept without it ([Kavita]). */
+    private val http by lazy { if (server.isKavita) KavitaHttp.client(server.url, server.password) else Http.client }
+
     private fun request(url: String): Request {
-        val b = Request.Builder().url(url)
+        val b = Request.Builder().url(if (server.isKavita) Kavita.reveal(url, server.url, server.password) else url)
             .header("Accept", "application/atom+xml;profile=opds-catalog, application/opds+json, application/atom+xml, application/json;q=0.8, */*;q=0.5")
         val home = server.url.toHttpUrlOrNull()
         val target = url.toHttpUrlOrNull()
@@ -83,8 +86,9 @@ class OpdsClient(private val server: Server) {
         return b.build()
     }
 
-    private fun check(r: Response) {
+    private fun check(r: Response, download: Boolean = false) {
         if (!r.isSuccessful) {
+            if (server.isKavita) throw HttpException(r.code, Kavita.errorText(r.code, download))
             throw HttpException(r.code, when (r.code) {
                 401 -> "로그인 정보가 맞지 않습니다 (401)"
                 403 -> "접근이 거부되었습니다 (403)"
@@ -95,7 +99,7 @@ class OpdsClient(private val server: Server) {
     }
 
     suspend fun fetch(url: String): OpdsFeed = withContext(Dispatchers.IO) {
-        Http.client.newCall(request(url)).execute().use { r ->
+        val feed = http.newCall(request(url)).execute().use { r ->
             check(r)
             val finalUrl = r.request.url.toString()
             val type = r.header("Content-Type").orEmpty()
@@ -108,6 +112,7 @@ class OpdsClient(private val server: Server) {
                 parseAtom(finalUrl, bytes.inputStream())
             }
         }
+        if (server.isKavita) Kavita.hide(feed, server.id, server.password) else feed
     }
 
     /** Resolve the catalog's search link to a query URL. */
@@ -116,7 +121,7 @@ class OpdsClient(private val server: Server) {
         val q = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
         if (href.contains("{searchTerms}")) return@withContext fillTemplate(href, q)
         // OpenSearch description document: find the Atom (or any) URL template
-        Http.client.newCall(request(href)).execute().use { r ->
+        http.newCall(request(href)).execute().use { r ->
             check(r)
             val p = Xml.newPullParser()
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
@@ -130,6 +135,7 @@ class OpdsClient(private val server: Server) {
                 }
             }
             best?.let { fillTemplate(resolve(r.request.url.toString(), it), q) }
+                ?.let { if (server.isKavita) Kavita.hide(it, server.password) else it }
         }
     }
 
@@ -148,9 +154,9 @@ class OpdsClient(private val server: Server) {
     suspend fun downloadResume(url: String, part: File, onProgress: (Long, Long) -> Unit, stop: () -> Boolean): Pair<String?, Boolean> = withContext(Dispatchers.IO) {
         val have = if (part.isFile) part.length() else 0L
         val req = request(url).newBuilder().apply { if (have > 0) header("Range", "bytes=$have-") }.build()
-        Http.client.newCall(req).execute().use { r ->
+        http.newCall(req).execute().use { r ->
             if (r.code == 416 && have > 0) { part.delete(); return@withContext downloadResume(url, part, onProgress, stop) }
-            check(r)
+            check(r, download = true)
             val fileName = r.header("Content-Disposition")?.let { fileNameFrom(it) }
             val body = r.body ?: throw IOException("빈 응답")
             val append = have > 0 && r.code == 206
@@ -182,8 +188,8 @@ class OpdsClient(private val server: Server) {
     }
 
     suspend fun download(url: String, dest: File, onProgress: (Long, Long) -> Unit): String? = withContext(Dispatchers.IO) {
-        Http.client.newCall(request(url)).execute().use { r ->
-            check(r)
+        http.newCall(request(url)).execute().use { r ->
+            check(r, download = true)
             val fileName = r.header("Content-Disposition")?.let { fileNameFrom(it) }
             val body = r.body ?: throw IOException("빈 응답")
             val total = body.contentLength()
@@ -212,7 +218,7 @@ class OpdsClient(private val server: Server) {
 
     /** Thumbnails (they may need the same login). */
     suspend fun bytes(url: String): ByteArray = withContext(Dispatchers.IO) {
-        Http.client.newCall(request(url)).execute().use { r ->
+        http.newCall(request(url)).execute().use { r ->
             check(r)
             r.body?.bytes() ?: throw IOException("빈 응답")
         }

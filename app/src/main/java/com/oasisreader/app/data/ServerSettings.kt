@@ -26,9 +26,16 @@ data class Server(
     val isAudiobook get() = metaDb == ServerSettings.AUDIOBOOK
 
     /** Address set; a login needs both parts (or neither, for a public catalog). */
-    val isComplete get() = url.isNotBlank() && (username.isBlank() == password.isBlank() || isRemote && proto != "sftp") &&
+    val isComplete get() = if (isKavita) url.isNotBlank() && password.isNotBlank() else
+        url.isNotBlank() && (username.isBlank() == password.isBlank() || isRemote && proto != "sftp") &&
         (proto != "sftp" || username.isNotBlank()) &&
         (metaDb != ServerSettings.AUDIOBOOK || username.isNotBlank())   // audiobooks: the web login needs an account
+
+    /** The organized catalog (series → volumes) can be shown: oasis-meta beside it, or Kavita's own API. */
+    val hasMeta get() = isKavita || metaUrl.isNotBlank()
+
+    /** The OPDS catalog's first page. Kavita's is made from its address (the key is put in at request time). */
+    val catalogUrl get() = if (isKavita) Kavita.opdsRoot(url) else url
     val host: String? get() = url.toHttpUrlOrNull()?.host
 }
 
@@ -86,18 +93,15 @@ class ServerSettings(context: Context) {
      */
     fun forUrl(url: String): Server? {
         RemoteAddress.parseUrl(url)?.let { (id, _) -> return get(id) }
-        val host = url.toHttpUrlOrNull()?.host ?: return null
-        val same = all().filter { it.host == host && !it.isAudiobook && !it.isRemote }
-        if (same.size <= 1) return same.firstOrNull()
-        val db = Regex("""/download/([a-z]+)/""").find(url)?.groupValues?.get(1)
-        return same.firstOrNull { it.metaDb == db } ?: same.first()
+        return pick(all(), url)
     }
 
     /** Add (id == "") or update. Returns the saved server. */
     fun save(s: Server): Server {
         val id = s.id.ifBlank { "s" + java.lang.Long.toString(System.currentTimeMillis(), 36) }
+        val address = if (s.isKavita) Kavita.baseAddress(s.url) else s.url.trim().trimEnd('/')   // never with the key in it
         val item = StoredServer(
-            id, s.name.trim().ifBlank { if (s.isRemote) RemoteAddress.label(s.proto) else s.host ?: "OPDS" }, s.url.trim().trimEnd('/'), s.username.trim(),
+            id, s.name.trim().ifBlank { if (s.isRemote) RemoteAddress.label(s.proto) else s.host ?: "OPDS" }, address, s.username.trim(),
             if (s.isRemote) "" else s.metaUrl.trim().trimEnd('/'), s.metaDb, s.proto.ifEmpty { null },
         )
         val list = stored().toMutableList()
@@ -116,5 +120,15 @@ class ServerSettings(context: Context) {
     companion object {
         const val DEFAULT_ID = "bookoasis"
         const val AUDIOBOOK = "audiobook"
+
+        /** [forUrl] among [servers]: a Kavita server takes what is under its own /api/. */
+        internal fun pick(servers: List<Server>, url: String): Server? {
+            val host = url.toHttpUrlOrNull()?.host ?: return null
+            servers.filter { it.isKavita && Kavita.owns(it.url, url) }.maxByOrNull { it.url.length }?.let { return it }
+            val same = servers.filter { it.host == host && !it.isAudiobook && !it.isRemote && !it.isKavita }
+            if (same.size <= 1) return same.firstOrNull()
+            val db = Regex("""/download/([a-z]+)/""").find(url)?.groupValues?.get(1)
+            return same.firstOrNull { it.metaDb == db } ?: same.first()
+        }
     }
 }
