@@ -4,7 +4,9 @@ import com.oasisreader.app.data.MetaSeries
 import com.oasisreader.app.data.MetaBook
 import com.oasisreader.app.data.MetaSource
 import com.oasisreader.app.ui.EmojiText
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import com.oasisreader.app.ui.grouped
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +54,13 @@ internal fun MetaResults(
     onRetry: () -> Unit, onOpdsFolders: () -> Unit, onOpenSettings: () -> Unit,
     onSeries: (MetaSeries) -> Unit, onBook: (MetaBook) -> Unit, onAction: (MetaBook) -> Unit, onMore: () -> Unit,
     place: MetaPlace? = null,
+    slots: PageSlots<MetaSeries>? = null, slotsVersion: Int = 0,
 ) {
+    // 121: with a known size, every place is on the list; the ones not come yet are empty
+    val slotted = slots?.takeIf { it.active && slotsVersion >= 0 }
+    val seriesCount = slotted?.size ?: seriesItems.size
+    val seriesAt: (Int) -> MetaSeries? = { i -> if (slotted != null) slotted.get(i) else seriesItems.getOrNull(i) }
+    val keyAt: (Int) -> String = { i -> seriesAt(i)?.let { seriesKey(it) } ?: "~$i" }
     // how many match: from the server when it says, else what is loaded so far
     // where the search looked: the chosen categories, or all of them (same-named books, e.g. a novel
     // and a comic, are told apart by the 📁 line; narrowing to one category finds only that one)
@@ -64,7 +72,7 @@ internal fun MetaResults(
     )
     val booksMode = activeQuery.isNotBlank() && searchBooks
     when {
-        err != null && seriesItems.isEmpty() && bookItems.isEmpty() -> Column(
+        err != null && seriesCount == 0 && bookItems.isEmpty() -> Column(
             Modifier.fillMaxSize().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -88,8 +96,12 @@ internal fun MetaResults(
         seriesList -> Box(Modifier.fillMaxSize().navigationBarsPadding()) {
           val rows = place?.rows ?: rememberLazyListState()
           LazyColumn(Modifier.fillMaxSize(), state = rows) {
-            items(seriesItems.size, key = { i -> seriesKey(seriesItems[i]) }) { i ->
-                val s = seriesItems[i]
+            items(seriesCount, key = keyAt) { i ->
+                val s = seriesAt(i)
+                if (s == null) {
+                    SeriesRowGap()
+                    return@items
+                }
                 Row(
                     Modifier.fillMaxWidth().clickable { onSeries(s) }.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -107,9 +119,9 @@ internal fun MetaResults(
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             }
-            item { MoreFooter(loading, hasMore, empty = seriesItems.isEmpty(), autoKey = page, onMore = onMore) }
+            if (slotted == null) item { MoreFooter(loading, hasMore, empty = seriesItems.isEmpty(), autoKey = page, onMore = onMore) }
           }
-          if (place != null) FastScroller(remember(rows) { rows.scrollTarget() }, { seriesInitial(seriesItems, it) })
+          if (place != null) FastScroller(remember(rows) { rows.scrollTarget() }, { seriesBubble(seriesAt(it), it) })
         }
         else -> Box(Modifier.fillMaxSize().navigationBarsPadding()) {
           val tiles = place?.tiles ?: rememberLazyGridState()
@@ -121,8 +133,12 @@ internal fun MetaResults(
             verticalArrangement = Arrangement.spacedBy(if (seriesTile < 100) 12.dp else 16.dp),
             modifier = Modifier.fillMaxSize(),
           ) {
-            items(seriesItems.size, key = { i -> seriesKey(seriesItems[i]) }) { i ->
-                val s = seriesItems[i]
+            items(seriesCount, key = keyAt) { i ->
+                val s = seriesAt(i)
+                if (s == null) {
+                    SeriesTileGap()
+                    return@items
+                }
                 Column(Modifier.clickable { onSeries(s) }) {
                     MetaCover(
                         api, s.coverUrl, s.firstBookId, s.seriesName,
@@ -137,17 +153,44 @@ internal fun MetaResults(
                     )
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            if (slotted == null) item(span = { GridItemSpan(maxLineSpan) }) {
                 MoreFooter(loading, hasMore, empty = seriesItems.isEmpty(), autoKey = page, onMore = onMore)
             }
           }
-          if (place != null) FastScroller(remember(tiles) { tiles.scrollTarget() }, { seriesInitial(seriesItems, it) })
+          if (place != null) FastScroller(remember(tiles) { tiles.scrollTarget() }, { seriesBubble(seriesAt(it), it) })
         }
     }
 }
 
-/** The fast-scroll bubble: the series name's initial, like the 서재. */
-private fun seriesInitial(list: List<MetaSeries>, i: Int): String? = list.getOrNull(i)?.let { ShelfSearch.initial(it.seriesName) }
+/** The fast-scroll bubble: the series name's initial, like the 서재; for a place not come yet, how far down it is. */
+private fun seriesBubble(s: MetaSeries?, i: Int): String? =
+    if (s != null) ShelfSearch.initial(s.seriesName) else "약 ${(i + 1).grouped()}번째"
+
+private val GapColor @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+
+/** An empty place in the list: its page has not come. */
+@Composable
+private fun SeriesRowGap() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(48.dp).height(70.dp).background(GapColor))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth(0.6f).height(14.dp).background(GapColor))
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth(0.35f).height(10.dp).background(GapColor))
+        }
+    }
+    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun SeriesTileGap() {
+    Column {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.68f).background(GapColor))
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth(0.7f).height(12.dp).background(GapColor))
+    }
+}
 
 @Composable
 private fun MoreFooter(loading: Boolean, hasMore: Boolean, empty: Boolean, autoKey: Int, onMore: () -> Unit) {

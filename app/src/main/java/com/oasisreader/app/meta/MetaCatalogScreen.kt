@@ -33,6 +33,7 @@ import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.data.db.AppDatabase
 import com.oasisreader.app.ui.EmojiButton
 import com.oasisreader.app.ui.TopBar
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 
 /**
@@ -103,7 +104,7 @@ fun MetaCatalogScreen(
     val seriesTileState = remember { mutableIntStateOf(prefs.getInt("series_tile", SERIES_TILE_DEFAULT).let { v -> SERIES_TILE_STEPS.minBy { kotlin.math.abs(it - v) } }) }
     val seriesTile by seriesTileState
     // 119: the list stays where it was while a series is open; 목록 ↔ 타일 starts at the top
-    val place = remember(seriesList) { if (api.keepsPlace) MetaPlace() else null }
+    val place = remember(seriesList) { MetaPlace() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var openSeries by remember { mutableStateOf<MetaSeries?>(MetaCatalogNav.pending.remove(serverId)) }   // 📂 있던 폴더 열기 opens a series
@@ -131,13 +132,38 @@ fun MetaCatalogScreen(
         libraries = try { api.libraries() } catch (e: Exception) { libError = e.message; null }
     }
 
+    // 121: with a known size every place is on the list; the pages come as they are looked at
+    val slots = remember { PageSlots<MetaSeries>(::seriesKey) }
+    val slotsVersionState = remember { mutableIntStateOf(0) }
+    val slotsVersion by slotsVersionState
+
     val loader = MetaPageLoader(
         api, libParam, fmtParam, seriesItems, bookItems,
         libIdsState, fmtKeysState, sortState, sortDescState, activeQueryState, searchBooksState,
         pageState, hasMoreState, totalState, totalBooksState, loadingState, errorState,
+        slots, slotsVersionState,
     )
 
-    LaunchedEffect(libParam, fmtParam, sort, sortDesc, activeQuery, searchBooks, reload) { loader.loadPage(1) }
+    LaunchedEffect(libParam, fmtParam, sort, sortDesc, activeQuery, searchBooks, reload) {
+        // a new list starts at the top
+        place.rows.scrollToItem(0); place.tiles.scrollToItem(0)
+        loader.loadPage(1)
+    }
+
+    // 121: when the list has been still for a moment, fetch the pages under the eyes that are not here yet
+    val loaderNow by androidx.compose.runtime.rememberUpdatedState(loader)
+    LaunchedEffect(place, seriesList) {
+        @OptIn(kotlinx.coroutines.FlowPreview::class)
+        androidx.compose.runtime.snapshotFlow {
+            val v = slotsVersionState.intValue
+            val shown = if (seriesList) place.rows.layoutInfo.visibleItemsInfo.map { it.index } else place.tiles.layoutInfo.visibleItemsInfo.map { it.index }
+            Triple(shown.minOrNull() ?: 0, shown.maxOrNull() ?: 0, v)
+        }.debounce(300).collect { (first, last, _) ->
+            if (!slots.active || loaderNow.isLoading) return@collect
+            val e = slots.epoch
+            for (p in slots.pick(first, last)) scope.launch { loaderNow.loadSlot(p, e) }
+        }
+    }
 
     val owned by remember { db.books().observeSourceUrls() }.collectAsState(initial = emptyList())
     val ownedSet = remember(owned) { owned.toSet() }
@@ -199,7 +225,7 @@ fun MetaCatalogScreen(
         )
         MetaFilterRow(app, serverId, prefs, libraries, libIdsState, fmtKeysState, presetsState, savingPresetState, sortState, sortDescState, activeQuery, searchBooks, api.filtersFormats)
         MetaCountRow(
-            prefs, loading, seriesItems.isEmpty(), bookItems.isEmpty(), seriesItems.size, bookItems.size, hasMore, total, totalBooks,
+            prefs, loading, seriesItems.isEmpty() && !slots.active, bookItems.isEmpty(), seriesItems.size, bookItems.size, hasMore, total, totalBooks,
             activeQuery, searchBooksState, seriesListState, seriesTileState, api.searchesBooks,
         )
 
@@ -209,6 +235,7 @@ fun MetaCatalogScreen(
             onRetry = { reload++ }, onOpdsFolders = onOpdsFolders, onOpenSettings = onOpenSettings,
             onSeries = { openSeries = it }, onBook = { openBook = it }, onAction = actions::openOrDownload,
             onMore = { scope.launch { loader.loadPage(page + 1) } }, place = place,
+            slots = slots, slotsVersion = slotsVersion,
         )
     }
     MetaBookOverlay(openBookState, api, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)

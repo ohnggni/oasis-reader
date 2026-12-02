@@ -38,6 +38,7 @@ internal class MetaPageLoader(
     sortDescState: State<Boolean>, activeQueryState: State<String>, searchBooksState: State<Boolean>,
     pageState: MutableIntState, hasMoreState: MutableState<Boolean>, totalState: MutableState<Int?>,
     totalBooksState: MutableState<Int?>, loadingState: MutableState<Boolean>, errorState: MutableState<String?>,
+    private val slots: PageSlots<MetaSeries>, private val slotsVersion: MutableIntState,
 ) {
     private val libIds by libIdsState
     private val fmtKeys by fmtKeysState
@@ -51,17 +52,39 @@ internal class MetaPageLoader(
     private var totalBooks by totalBooksState
     private var loading by loadingState
     private var error by errorState
+    val isLoading: Boolean get() = loading
+
+    /** 121: page [p] of the series list into its places. False: it did not come. */
+    suspend fun loadSlot(p: Int, epoch: Int): Boolean = try {
+        val r = api.series(libParam, activeQuery.ifBlank { null }, sort.api(sortDesc), p, format = fmtParam)
+        val ok = slots.put(p, epoch, r.items)
+        if (ok) slotsVersion.intValue++
+        ok
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        slots.failed(p, epoch); throw e
+    } catch (e: Exception) {
+        slots.failed(p, epoch); false
+    }
 
     suspend fun loadPage(p: Int) {
         loading = true; error = null
         try {
             if (activeQuery.isNotBlank() && searchBooks) {
                 val r = api.books(libParam, activeQuery, "mtime_desc", p, limit = 100, format = fmtParam)
-                if (p == 1) { bookItems.clear(); total = r.total; totalBooks = r.total }
+                if (p == 1) { bookItems.clear(); slots.reset(); slotsVersion.intValue++; total = r.total; totalBooks = r.total }
                 bookItems.addAll(r.items); hasMore = r.hasMore
             } else {
                 val r = api.series(libParam, activeQuery.ifBlank { null }, sort.api(sortDesc), p, format = fmtParam)
-                if (p == 1) { seriesItems.clear(); total = r.total; totalBooks = r.totalBooks }
+                if (p == 1) { seriesItems.clear(); slots.reset(); total = r.total; totalBooks = r.totalBooks }
+                if (p == 1 && r.total != null && r.hasMore && r.limit > 0) {
+                    // 121: the size is known: every place is on the list, the pages come as they are looked at
+                    slots.start(r.total, r.limit)
+                    slots.put(1, slots.epoch, r.items)
+                    slotsVersion.intValue++
+                    hasMore = false; page = 1
+                    return
+                }
+                slotsVersion.intValue++
                 // a numbered series that moved between pages (new files meanwhile) is not listed twice
                 val have = seriesItems.mapNotNullTo(HashSet()) { it.seriesId }
                 seriesItems.addAll(r.items.filter { it.seriesId == null || it.seriesId !in have }); hasMore = r.hasMore
