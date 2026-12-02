@@ -99,3 +99,41 @@ class PageSlotsTest {
         assertNull(s.get(10))
     }
 }
+
+class PageSlotsExtraTest {
+    private fun slots() = PageSlots<String> { it }.apply { start(35, 10) }
+    private fun page(p: Int, n: Int = 10) = List(n) { "s${(p - 1) * 10 + it}" }
+
+    @Test fun loadedItemsInListOrderAndComplete() {
+        val s = slots(); val e = s.epoch
+        s.put(3, e, page(3)); s.put(1, e, page(1))
+        assertEquals(page(1) + page(3), s.loadedItems())
+        assertFalse(s.complete)
+        s.put(2, e, page(2)); s.put(4, e, page(4, 5))
+        assertTrue(s.complete)
+        assertEquals(35, s.loadedItems().size)
+    }
+
+    @Test fun missingPagesOfARange() {
+        val s = slots(); val e = s.epoch
+        s.put(1, e, page(1)); s.put(3, e, page(3))
+        assertEquals(listOf(2, 4), s.missing(0, 34))
+        assertEquals(listOf(2), s.missing(5, 25))
+        assertEquals(emptyList<Int>(), s.missing(0, 9))
+    }
+
+    @Test fun indexOfAndOverlapKeepsPlaces() {
+        val s = slots(); val e = s.epoch
+        s.put(1, e, page(1))
+        s.put(2, e, listOf("s3") + page(2).drop(1))        // s3 moved here from page 1: its place here stays empty
+        assertNull(s.get(10)); assertEquals("s11", s.get(11))
+        assertEquals(3, s.indexOf("s3")); assertEquals(11, s.indexOf("s11")); assertNull(s.indexOf("zz"))
+    }
+
+    @Test fun secondAnswerForAPageIsIgnored() {
+        val s = slots(); val e = s.epoch
+        s.put(1, e, page(1))
+        assertTrue(s.put(1, e, page(1)))
+        assertEquals("s4", s.get(4))
+    }
+}

@@ -37,6 +37,29 @@ internal class PageSlots<T : Any>(private val keyOf: (T) -> String) {
 
     fun isLoaded(page: Int) = page in pages
 
+    /** Every place has its page. */
+    val complete: Boolean get() = active && pages.size >= pageCount
+
+    /** What has come, in list order (empty places left out). */
+    fun loadedItems(): List<T> = pages.keys.sorted().flatMap { p -> pages.getValue(p).filterNotNull() }
+
+    /** The places of the pages from [first] to [last] (places) whose page has not come, as page numbers. */
+    fun missing(first: Int, last: Int): List<Int> {
+        if (!active) return emptyList()
+        val lo = pageOf(first.coerceIn(0, size - 1))
+        val hi = pageOf(last.coerceIn(0, size - 1))
+        return (lo..hi).filter { it !in pages }
+    }
+
+    /** The place of the item with [key], among what has come; null when it is not here. */
+    fun indexOf(key: String): Int? {
+        for (p in pages.keys.sorted()) {
+            val i = pages.getValue(p).indexOfFirst { it != null && keyOf(it) == key }
+            if (i >= 0) return (p - 1) * pageSize + i
+        }
+        return null
+    }
+
     /** The item at [index]; null when its page has not come, or the slot was left empty. */
     fun get(index: Int): T? {
         if (!active || index < 0 || index >= size) return null
@@ -65,6 +88,7 @@ internal class PageSlots<T : Any>(private val keyOf: (T) -> String) {
     fun put(page: Int, forEpoch: Int, items: List<T>): Boolean {
         if (forEpoch != epoch || !active || page < 1 || page > pageCount) return false
         flying.remove(page)
+        if (page in pages) return true   // a second answer for the page: the first one stands
         pages[page] = items.take(pageSize).map { if (seen.add(keyOf(it))) it else null }
         return true
     }
