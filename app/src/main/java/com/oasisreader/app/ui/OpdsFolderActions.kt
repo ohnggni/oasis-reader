@@ -46,6 +46,8 @@ internal class OpdsFolderActions(
     askFolderState: MutableState<Triple<String, List<OpdsEntry>, String?>?>, detailState: MutableState<OpdsEntry?>,
     private val byOpds: Map<String, BookEntity>,
     private val onOpenBook: (String) -> Unit,
+    private val level: OpdsLevel,
+    private val loader: OpdsSlotLoader,
 ) {
     private var nextUrl by nextUrlState
     private var gatheringAll by gatheringAllState
@@ -77,21 +79,33 @@ internal class OpdsFolderActions(
             ).show()
         }
     }
+    /** What is here: with places (123) what has come, else the first page and the pages after it. */
+    private fun everything(ready: FeedState.Ready): List<OpdsEntry> =
+        if (level.slots.active) level.slots.loadedItems() else ready.feed.entries + extra
+
+    /** 123: the pages of places [first]..[last] that have not come, with a count on the way. False: the list changed meanwhile. */
+    private suspend fun fillSlots(first: Int, last: Int): Boolean {
+        try { loader.fill(first, last) } finally { level.loadingAll.value = null }
+        return level.slots.active && level.slots.missing(first, last).isEmpty()
+    }
+
     /** Every book of this folder (all its pages), then ask about the 컬렉션. */
     fun downloadFolder(ready: FeedState.Ready) {
         if (gatheringAll) return
         gatheringAll = true
         scope.launch {
             try {
-                var next = nextUrl
-                var pages = 0
-                while (next != null && pages < MAX_SORT_PAGES) {
-                    val f = client.fetch(next)
-                    extra.addAll(f.entries); pages++
-                    next = f.next
+                if (level.slots.active) { if (!fillSlots(0, level.slots.size - 1)) return@launch } else {
+                    var next = nextUrl
+                    var pages = 0
+                    while (next != null && pages < MAX_SORT_PAGES) {
+                        val f = client.fetch(next)
+                        extra.addAll(f.entries); pages++
+                        next = f.next
+                    }
+                    nextUrl = next
                 }
-                nextUrl = next
-                val books = (ready.feed.entries + extra).filter { it.isBook && it.readable != null }.distinctBy { it.id }
+                val books = everything(ready).filter { it.isBook && it.readable != null }.distinctBy { it.id }
                 askFolder = Triple(path.labels.last(), books, null)
             } catch (e: Exception) {
                 com.oasisreader.app.ui.Notice.show(context, "목록 전체를 받지 못했습니다: ${e.message}")
@@ -100,6 +114,7 @@ internal class OpdsFolderActions(
     }
     /** The rest of this folder's pages (bounded), into [extra]. */
     private suspend fun gatherRest() {
+        if (level.slots.active) { fillSlots(0, level.slots.size - 1); return }
         var next = nextUrl
         var pages = 0
         while (next != null && pages < MAX_SORT_PAGES) {
@@ -115,8 +130,14 @@ internal class OpdsFolderActions(
         gatheringAll = true
         scope.launch {
             try {
-                if (toEnd) gatherRest()
-                val ordered = order((ready.feed.entries + extra).distinctBy { it.id })
+                if (level.slots.active) {
+                    // 123: only the pages of the range (from the start to here, or from here to the end)
+                    val at = level.slots.indexOf(from.id)
+                    val last = level.slots.size - 1
+                    val ok = if (toEnd) fillSlots(at ?: 0, last) else fillSlots(0, at ?: last)
+                    if (!ok) return@launch
+                } else if (toEnd) gatherRest()
+                val ordered = order(everything(ready).distinctBy { it.id })
                 val i = ordered.indexOfFirst { it.id == from.id }
                 val part = VolumeRange.slice(ordered, i, toEnd).filter { it.isBook && it.readable != null }
                 if (part.isEmpty()) return@launch
@@ -133,7 +154,7 @@ internal class OpdsFolderActions(
         scope.launch {
             try {
                 gatherRest()
-                val books = (ready.feed.entries + extra).filter { it.isBook && it.readable != null }.distinctBy { it.id }
+                val books = everything(ready).filter { it.isBook && it.readable != null }.distinctBy { it.id }
                 val target = ContinueReading.pick(books, { it.title }) { byOpds[it.id] }
                 val onShelf = target?.let { byOpds[it.id] }
                 when {

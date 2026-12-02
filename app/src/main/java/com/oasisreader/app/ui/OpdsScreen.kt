@@ -35,6 +35,8 @@ import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.data.OpdsEntry
 import com.oasisreader.app.data.OpdsFeed
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
 
 /** Browse / search the bookoasis catalog and pull books into the library. */
 @Composable
@@ -103,16 +105,42 @@ fun OpdsScreen(
     LaunchedEffect(level, attempt) {
         if (state is FeedState.Ready) return@LaunchedEffect   // come back to: nothing is fetched again
         state = FeedState.Loading
-        extra.clear(); nextUrl = null; level.sortCapped = false
+        extra.clear(); nextUrl = null; level.sortCapped = false; level.slots.reset(); level.plan = null
         state = try {
             val feed = client.fetch(current)
-            nextUrl = feed.next
+            // 123: a long list in the server's order is laid out as places; else page after page
+            if (!(sort == CatalogSort.SERVER && !sortDesc && level.enterSlots(feed))) nextUrl = feed.next
             if (feed.searchHref != null && (rootSearch == null || stack.size == 1)) rootSearch = feed
             FeedState.Ready(feed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             FeedState.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    // 123: another sort needs the whole list (page after page); the server's order lays it out as places again
+    LaunchedEffect(level, sort, sortDesc, state) {
+        val ready = state as? FeedState.Ready ?: return@LaunchedEffect
+        val serverOrder = sort == CatalogSort.SERVER && !sortDesc
+        if (serverOrder && !level.slots.active) level.enterSlots(ready.feed)
+        else if (!serverOrder && level.slots.active) level.leaveSlots(ready.feed)
+    }
+
+    // 123: when the list has been still for a moment, fetch the pages under the eyes that are not here yet
+    val slotLoader = remember(level, client) { OpdsSlotLoader(client, level) }
+    val gridPref by gridState
+    LaunchedEffect(level, gridPref) {
+        @OptIn(kotlinx.coroutines.FlowPreview::class)
+        androidx.compose.runtime.snapshotFlow {
+            val v = level.slotsVersion.intValue
+            // only the one on the screen has been laid out; the other has nothing visible
+            val shown = level.rows.layoutInfo.visibleItemsInfo.map { it.index } + level.tiles.layoutInfo.visibleItemsInfo.map { it.index }
+            Triple(shown.minOrNull() ?: 0, shown.maxOrNull() ?: 0, v)
+        }.debounce(300).collect { (first, last, _) ->
+            if (!level.slots.active) return@collect
+            val e = level.slots.epoch
+            for (p in level.slots.pick(first, last)) scope.launch { slotLoader.load(p, e) }
         }
     }
 
@@ -167,6 +195,7 @@ fun OpdsScreen(
     val gatheringAll by gatheringAllState
     val folder = OpdsFolderActions(
         context, app, server, client, db, scope, path, extra, nextUrlState, gatheringAllState, askFolderState, detailState, byOpds, onOpenBook,
+        level, slotLoader,
     )
     OpdsAskFolderDialog(askFolderState, ownedSet, folder)
     if (editFavorites) FavoritesEditDialog(

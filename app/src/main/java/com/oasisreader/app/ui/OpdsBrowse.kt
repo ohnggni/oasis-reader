@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.oasisreader.app.data.OpdsClient
 import com.oasisreader.app.data.OpdsEntry
 import com.oasisreader.app.data.OpdsFeed
+import com.oasisreader.app.data.OpdsSlotPlan
+import com.oasisreader.app.meta.PageSlots
 import kotlinx.coroutines.launch
 
 internal sealed interface FeedState {
@@ -63,11 +65,31 @@ internal class OpdsLevel {
     val failedMore = mutableStateOf<String?>(null)
     val loadingAll = mutableStateOf<Int?>(null)   // entries loaded so far while fetching every page
     var sortCapped = false                        // page limit hit: stop auto-fetching
+    // 123: with a known size and page addresses, every place is on the list and pages come as they are looked at
+    val slots = PageSlots<OpdsEntry> { it.id }
+    val slotsVersion = mutableIntStateOf(0)
+    var plan: OpdsSlotPlan? = null
     // where the rows and the tiles stood
     var rows = LazyListState()
         private set
     var tiles = LazyGridState()
         private set
+
+    /** The list as places (123), when [feed] allows it. False: it is read page after page as before. */
+    fun enterSlots(feed: OpdsFeed): Boolean {
+        val p = OpdsSlotPlan.of(feed) ?: return false
+        plan = p; extra.clear(); nextUrl.value = null; sortCapped = false
+        slots.start(p.total, p.pageSize)
+        slots.put(1, slots.epoch, feed.entries)
+        slotsVersion.intValue++
+        return true
+    }
+
+    /** Back to page after page (another sort needs the whole list): the next link of the first page goes on. */
+    fun leaveSlots(feed: OpdsFeed?) {
+        slots.reset(); plan = null; slotsVersion.intValue++
+        extra.clear(); nextUrl.value = feed?.next; sortCapped = false
+    }
 
     /** 목록 ↔ 타일 switched: both start at the top again. */
     fun forgetPlace() { rows = LazyListState(); tiles = LazyGridState() }
@@ -111,5 +133,36 @@ internal fun OpdsMoreRow(more: String, paging: OpdsPaging) {
     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
         if (paging.loadingMore || paging.gathering) CircularProgressIndicator(Modifier.size(24.dp))
         else TextButton(onClick = { paging.loadMore(more) }) { Text(if (paging.failedMore == more) "다시 불러오기" else "더 보기") }
+    }
+}
+
+/** 123: fetches pages of a list laid out as places. */
+internal class OpdsSlotLoader(private val client: OpdsClient, private val level: OpdsLevel) {
+    /** One page for the places under the eyes. False: it did not come (its places stay empty, asked again at the next stop). */
+    suspend fun load(page: Int, epoch: Int): Boolean {
+        val plan = level.plan ?: return false
+        return try {
+            val f = client.fetch(plan.urls.at(page))
+            val ok = level.slots.put(page, epoch, f.entries)
+            if (ok) level.slotsVersion.intValue++
+            ok
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            level.slots.failed(page, epoch); throw e
+        } catch (e: Exception) {
+            level.slots.failed(page, epoch); false
+        }
+    }
+
+    /** Every page of the places [first]..[last] that is not here yet, one after the other. Throws when one does not come. */
+    suspend fun fill(first: Int, last: Int) {
+        val plan = level.plan ?: return
+        val slots = level.slots
+        val epoch = slots.epoch
+        for (p in slots.missing(first, last)) {
+            val f = client.fetch(plan.urls.at(p))
+            if (!slots.put(p, epoch, f.entries)) return
+            level.slotsVersion.intValue++
+            level.loadingAll.value = slots.loadedItems().size
+        }
     }
 }

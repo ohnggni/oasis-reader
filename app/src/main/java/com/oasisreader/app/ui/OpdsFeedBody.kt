@@ -71,7 +71,9 @@ internal fun OpdsFeedBody(
             TextButton(onClick = onOpenSettings) { Text("연결 설정") }
         }
         is FeedState.Ready -> {
-            val all = s.feed.entries + extra
+            // 123: with places, what has come (the places of the rest are empty)
+            val slotted = level.slots.takeIf { it.active && level.slotsVersion.intValue >= 0 }
+            val all = if (slotted != null) slotted.loadedItems() else s.feed.entries + extra
             // some servers stamp every entry with the request time: then dates say nothing
             val datesUseful = remember(all.size, s) { datesMeaningful(all) }
             val effSort = if (!datesUseful && sort == CatalogSort.DATE) CatalogSort.SERVER else sort
@@ -86,7 +88,7 @@ internal fun OpdsFeedBody(
             // how many are here: books and folders (the server's count when it gives one)
             val nBooks = all.count { it.isBook }
             val nFolders = all.size - nBooks
-            val more = nextUrl != null
+            val more = nextUrl != null || (slotted != null && !slotted.complete)
             CountLine(
                 s.feed.totalResults?.let { "📚 ${"%,d".format(it)}개" }
                     ?: listOfNotNull(
@@ -118,7 +120,10 @@ internal fun OpdsFeedBody(
                     onClick = { folder.downloadFolder(s) }, enabled = !gatheringAll,
                 )
             }
-            if (entries.isEmpty()) {
+            val count = slotted?.size ?: entries.size
+            val entryAt: (Int) -> OpdsEntry? = { i -> if (slotted != null) slotted.get(i) else entries.getOrNull(i) }
+            val keyAt: ((Int) -> Any)? = if (slotted != null) ({ i: Int -> entryAt(i)?.id ?: "~$i" }) else null
+            if (count == 0) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("항목이 없습니다", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -132,8 +137,9 @@ internal fun OpdsFeedBody(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(entries.size) { i ->
-                        val e = entries[i]
+                    items(count, key = keyAt) { i ->
+                        val e = entryAt(i)
+                        if (e == null) { EntryTileGap(); return@items }
                         EntryTile(
                             entry = e,
                             client = client,
@@ -151,11 +157,13 @@ internal fun OpdsFeedBody(
                     }
                 }
                 // 118: over what has been received; reaching the end brings the next page as before
-                FastScroller(remember(tileState) { tileState.scrollTarget() }, { labelOf(entries, it) })
+                FastScroller(remember(tileState) { tileState.scrollTarget() }, { bubble(entryAt(it), it, slotted != null) })
             } } else key(level) { Box(Modifier.fillMaxSize().navigationBarsPadding()) {
                 val rowState = level.rows
                 LazyColumn(Modifier.fillMaxSize(), state = rowState) {
-                    items(entries) { e ->
+                    items(count, key = keyAt) { i ->
+                        val e = entryAt(i)
+                        if (e == null) { EntryRowGap(); HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant); return@items }
                         EntryRow(
                             entry = e,
                             client = client,
@@ -176,11 +184,12 @@ internal fun OpdsFeedBody(
                         }
                     }
                 }
-                FastScroller(remember(rowState) { rowState.scrollTarget() }, { labelOf(entries, it) })
+                FastScroller(remember(rowState) { rowState.scrollTarget() }, { bubble(entryAt(it), it, slotted != null) })
             } }
         }
     }
 }
 
 /** The fast-scroll bubble: the title's initial, like the 서재. Nothing past the last entry (the "더 보기" row). */
-private fun labelOf(entries: List<OpdsEntry>, i: Int): String? = entries.getOrNull(i)?.let { ShelfSearch.initial(it.title) }
+private fun bubble(e: OpdsEntry?, i: Int, slotted: Boolean): String? =
+    if (e != null) ShelfSearch.initial(e.title) else if (slotted && e == null) "약 ${(i + 1).grouped()}번째" else null

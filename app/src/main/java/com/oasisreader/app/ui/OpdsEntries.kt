@@ -114,3 +114,28 @@ internal fun EntryTile(
         Text(entry.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
+
+private val GapColor @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+
+/** 123: a place of the list whose page has not come. */
+@Composable
+internal fun EntryRowGap() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(44.dp).height(64.dp).background(GapColor))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth(0.6f).height(14.dp).background(GapColor))
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth(0.35f).height(10.dp).background(GapColor))
+        }
+    }
+}
+
+@Composable
+internal fun EntryTileGap() {
+    Column {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.68f).background(GapColor))
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth(0.7f).height(12.dp).background(GapColor))
+    }
+}
