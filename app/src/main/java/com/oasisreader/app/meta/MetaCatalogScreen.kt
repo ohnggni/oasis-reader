@@ -145,8 +145,9 @@ fun MetaCatalogScreen(
     )
 
     LaunchedEffect(libParam, fmtParam, sort, sortDesc, activeQuery, searchBooks, reload) {
-        // a new list starts at the top
-        place.rows.scrollToItem(0); place.tiles.scrollToItem(0)
+        // a new list starts at the top. Only asked for, never waited on: the one that is not on the
+        // screen has not been laid out, and a suspending scroll would wait for that for good
+        place.rows.requestScrollToItem(0); place.tiles.requestScrollToItem(0)
         loader.loadPage(1)
     }
 
