@@ -118,8 +118,7 @@ internal fun MetaCountRow(
     searchesBooks: Boolean,
 ) {
     var searchBooks by searchBooksState
-    var seriesList by seriesListState
-    var seriesTile by seriesTileState
+    val seriesList by seriesListState
     val countText = when {
         loading && seriesEmpty && booksEmpty -> null
         activeQuery.isNotBlank() && searchBooks -> total?.let { "📕 ${it.grouped()}권" } ?: "📕 " + com.oasisreader.app.ui.loadedCount(bookCount, hasMore, "권")
@@ -143,33 +142,41 @@ internal fun MetaCountRow(
             com.oasisreader.app.ui.MiniChip("📕 권", selected = searchBooks, onClick = { searchBooks = true })
         }
         if (!(activeQuery.isNotBlank() && searchBooks)) {
-            com.oasisreader.app.ui.MiniChip(
-                if (seriesList) "📃" else "🔲", plain = true,
-                onClick = { seriesList = !seriesList; prefs.edit().putBoolean("series_list", seriesList).apply() },
-                description = if (seriesList) "목록으로 보는 중 (누르면 타일)" else "타일로 보는 중 (누르면 목록)",
-            )
-            if (!seriesList) {
-                var sizeOpen by remember { mutableStateOf(false) }
-                Box {
-                    com.oasisreader.app.ui.MiniChip("📐", onClick = { sizeOpen = true }, description = "타일 크기", plain = true)
-                    com.oasisreader.app.ui.OgMenu(expanded = sizeOpen, onDismissRequest = { sizeOpen = false }) {
-                        Column(Modifier.width(260.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            Text("타일 크기", style = MaterialTheme.typography.labelLarge)
-                            androidx.compose.material3.Slider(
-                                value = SERIES_TILE_STEPS.indexOf(seriesTile).toFloat(),
-                                onValueChange = {
-                                    seriesTile = SERIES_TILE_STEPS[Math.round(it).coerceIn(0, SERIES_TILE_STEPS.size - 1)]
-                                    prefs.edit().putInt("series_tile", seriesTile).apply()
-                                },
-                                valueRange = 0f..(SERIES_TILE_STEPS.size - 1).toFloat(),
-                                steps = SERIES_TILE_STEPS.size - 2,
-                            )
-                            Row {
-                                Text("작게", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.weight(1f))
-                                Text("크게", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+            SeriesViewChips(prefs, seriesListState, seriesTileState)
+        }
+    }
+}
+
+/** 🔲 타일 ↔ 📃 목록 and the 📐 tile size: shared by the series list and the volumes inside a series. */
+@Composable
+internal fun SeriesViewChips(prefs: SharedPreferences, seriesListState: MutableState<Boolean>, seriesTileState: MutableIntState) {
+    var seriesList by seriesListState
+    var seriesTile by seriesTileState
+    com.oasisreader.app.ui.MiniChip(
+        if (seriesList) "📃" else "🔲", plain = true,
+        onClick = { seriesList = !seriesList; prefs.edit().putBoolean("series_list", seriesList).apply() },
+        description = if (seriesList) "목록으로 보는 중 (누르면 타일)" else "타일로 보는 중 (누르면 목록)",
+    )
+    if (!seriesList) {
+        var sizeOpen by remember { mutableStateOf(false) }
+        Box {
+            com.oasisreader.app.ui.MiniChip("📐", onClick = { sizeOpen = true }, description = "타일 크기", plain = true)
+            com.oasisreader.app.ui.OgMenu(expanded = sizeOpen, onDismissRequest = { sizeOpen = false }) {
+                Column(Modifier.width(260.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Text("타일 크기", style = MaterialTheme.typography.labelLarge)
+                    androidx.compose.material3.Slider(
+                        value = SERIES_TILE_STEPS.indexOf(seriesTile).toFloat(),
+                        onValueChange = {
+                            seriesTile = SERIES_TILE_STEPS[Math.round(it).coerceIn(0, SERIES_TILE_STEPS.size - 1)]
+                            prefs.edit().putInt("series_tile", seriesTile).apply()
+                        },
+                        valueRange = 0f..(SERIES_TILE_STEPS.size - 1).toFloat(),
+                        steps = SERIES_TILE_STEPS.size - 2,
+                    )
+                    Row {
+                        Text("작게", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.weight(1f))
+                        Text("크게", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

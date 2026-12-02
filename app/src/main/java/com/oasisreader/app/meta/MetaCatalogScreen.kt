@@ -164,7 +164,8 @@ fun MetaCatalogScreen(
     // ── series detail ─────────────────────────────────────────────
     openSeries?.let { s -> Box(Modifier.fillMaxSize()) {
         SeriesDetail(
-            series = s, format = fmtParam, api = api, ownedSet = ownedSet, pinnedSet = pinnedSet, progress = progress,
+            series = s, library = libNames[s.libraryId], prefs = prefs, listState = seriesListState, tileState = seriesTileState,
+            format = fmtParam, api = api, ownedSet = ownedSet, pinnedSet = pinnedSet, progress = progress,
             onBack = { openSeries = null },
             onBook = { openBook = it },
             onAction = actions::openOrDownload,

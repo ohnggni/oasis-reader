@@ -23,6 +23,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.oasisreader.app.ui.FastScroller
 import com.oasisreader.app.ui.scrollTarget
@@ -56,6 +62,10 @@ import com.oasisreader.app.ui.TopBar
 @OptIn(ExperimentalFoundationApi::class)
 internal fun SeriesDetail(
     series: MetaSeries,
+    library: String?,
+    prefs: android.content.SharedPreferences,
+    listState: androidx.compose.runtime.MutableState<Boolean>,
+    tileState: androidx.compose.runtime.MutableIntState,
     format: String?,
     api: MetaSource,
     ownedSet: Set<String>,
@@ -86,7 +96,14 @@ internal fun SeriesDetail(
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TopBar(series.seriesName, onBack = onBack) { com.oasisreader.app.ui.HomeButton() }
+        if (library != null) Text(
+            "📁 $library › ${series.seriesName}",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        )
         val list = books
+        val asList by listState
+        val tile by tileState
         when {
             error != null -> Column(
                 Modifier.fillMaxSize().padding(32.dp),
@@ -109,6 +126,7 @@ internal fun SeriesDetail(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
+                    SeriesViewChips(prefs, listState, tileState)
                     if (missing > 1) OutlinedButton(onClick = { onDownloadAll(list) }) { EmojiText("⬇️ 서재에 없는 ${missing}권 모두 담기") }
                 }
                 val resume = ContinueReading.pick(list, { it.name }) { b -> api.downloadUrl(b)?.let { byUrl[it] } }
@@ -121,16 +139,35 @@ internal fun SeriesDetail(
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.fillMaxSize().navigationBarsPadding()) {
-                    val rows = rememberLazyListState()
-                    LazyColumn(Modifier.fillMaxSize(), state = rows) {
-                        items(list, key = { it.id }) { b ->
-                            BookRow(b, api, owned = api.downloadUrl(b) in ownedSet, progress = progress[api.key(b)],
-                                showSeries = false, onClick = { onBook(b) }, onAction = { onAction(b) },
-                                onLongClick = if (b.readable && list.size > 1) ({ rangeMenu = b }) else null)
-                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    val longClick: (MetaBook) -> (() -> Unit)? = { b -> if (b.readable && list.size > 1) ({ rangeMenu = b }) else null }
+                    if (asList) {
+                        val rows = rememberLazyListState()
+                        LazyColumn(Modifier.fillMaxSize(), state = rows) {
+                            items(list, key = { it.id }) { b ->
+                                BookRow(b, api, owned = api.downloadUrl(b) in ownedSet, progress = progress[api.key(b)],
+                                    showSeries = false, onClick = { onBook(b) }, onAction = { onAction(b) },
+                                    onLongClick = longClick(b))
+                                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                            }
                         }
+                        if (api.keepsPlace) FastScroller(remember(rows) { rows.scrollTarget() })
+                    } else {
+                        val tiles = rememberLazyGridState()
+                        LazyVerticalGrid(
+                            state = tiles,
+                            columns = GridCells.Adaptive(tile.dp),
+                            contentPadding = PaddingValues(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (tile < 100) 8.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (tile < 100) 12.dp else 16.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(list, key = { it.id }) { b ->
+                                BookTile(b, api, owned = api.downloadUrl(b) in ownedSet, progress = progress[api.key(b)],
+                                    onClick = { onBook(b) }, onLongClick = longClick(b))
+                            }
+                        }
+                        if (api.keepsPlace) FastScroller(remember(tiles) { tiles.scrollTarget() })
                     }
-                    if (api.keepsPlace) FastScroller(remember(rows) { rows.scrollTarget() })
                 }
             }
         }
@@ -205,5 +242,30 @@ internal fun BookRow(
             b.readable -> com.oasisreader.app.ui.DownloadControl(api.key(b), progress, onAction, size = 44.dp)
             else -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+    }
+}
+
+/** A volume as a tile: cover, one line of title, 📖 in the corner when on the 서재, a thin bar while it downloads. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+internal fun BookTile(
+    b: MetaBook,
+    api: MetaSource,
+    owned: Boolean,
+    progress: Float?,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Box {
+            MetaCover(api, b.coverUrl, b.id, b.name, modifier = Modifier.fillMaxWidth().aspectRatio(0.68f))
+            if (owned) EmojiText("📖", style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+        }
+        if (progress != null) androidx.compose.material3.LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(3.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(b.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
