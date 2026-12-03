@@ -82,6 +82,22 @@ internal fun searchWithField(text: String, field: String): String? {
     }
 }
 
+/**
+ * latest_added as "2026.11.28" in [zone] (the phone's time zone). Reads "2026-11-28 07:58:00" (taken as
+ * UTC: it carries no zone) and "Thu, 03 Dec 2026 07:58:00 GMT"; null when it is neither.
+ */
+internal fun audioDate(s: String?, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
+    val t = s?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val at = runCatching {
+        java.time.LocalDateTime.parse(t, java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+            .atZone(java.time.ZoneOffset.UTC)
+    }.recoverCatching {
+        java.time.ZonedDateTime.parse(t, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+    }.getOrNull() ?: return null
+    val d = at.withZoneSameInstant(zone).toLocalDate()
+    return "${d.year}.${d.monthValue}.${d.dayOfMonth}"
+}
+
 /** The server's read_filter for the app's 읽음 칩 value ("listening" / "done" / ""). */
 internal fun readFilterParam(v: String): String? = when (v) {
     "listening" -> "exclude_read"

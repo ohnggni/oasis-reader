@@ -150,6 +150,7 @@ internal fun AudioShelf(
                         }
                         Text((if (it.completed) "✅ " else "") + it.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         it.author?.let { a -> Text(a, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        audioDate(it.added)?.let { d -> Text(d, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
                     }
                 }
             }
@@ -175,9 +176,12 @@ private fun AudioCountRow(count: String?, prefs: SharedPreferences, listState: M
     }
 }
 
-/** Under a title in the list: the 진행 (only when there is one). */
+/** Under a title in the list: "추가일 · 진행 N%", each only when there is a value. */
 internal fun audioRowLine(it: AudioItem): String? =
-    it.progress?.takeIf { p -> p > 0 }?.let { p -> "진행 ${p.toInt().coerceIn(0, 100)}%" }
+    listOfNotNull(
+        audioDate(it.added),
+        it.progress?.takeIf { p -> p > 0 }?.let { p -> "진행 ${p.toInt().coerceIn(0, 100)}%" },
+    ).joinToString(" · ").ifEmpty { null }
 
 /** Categories with check boxes (none = 전체), like the book catalog. */
 @Composable
