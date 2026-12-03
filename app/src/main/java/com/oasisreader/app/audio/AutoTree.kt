@@ -73,6 +73,20 @@ internal object AutoTree {
         listOf(Node(play(rowId), "▶ 이어 듣기", browsable = false, playable = true, artRowId = rowId)) +
             titles.mapIndexed { i, t -> Node(chapter(rowId, i), t.ifBlank { "${i + 1}" }, browsable = false, playable = true, artRowId = rowId) }
 
+    /**
+     * The search of the car: first the chapters of the loaded book ([current], with its [titles]) that hold
+     * [query], then the books whose title or author holds it. Blank query: nothing. Case does not matter.
+     */
+    fun search(rows: List<Row>, current: Row?, titles: List<String>, query: String): List<Node> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val chapterHits = if (current == null) emptyList() else titles.mapIndexedNotNull { i, t ->
+            if (t.contains(q, ignoreCase = true)) Node(chapter(current.id, i), t, current.title, browsable = false, playable = true, artRowId = current.id) else null
+        }
+        val bookHits = books(rows.filter { it.title.contains(q, ignoreCase = true) || it.author.orEmpty().contains(q, ignoreCase = true) })
+        return chapterHits + bookHits
+    }
+
     /** The titles to list for a book: its 장 when it has some, else its tracks. */
     fun chapterTitles(b: AudioBook): List<String> =
         if (b.chapters.isNotEmpty()) b.chapters.map { it.title } else b.tracks.map { it.title }

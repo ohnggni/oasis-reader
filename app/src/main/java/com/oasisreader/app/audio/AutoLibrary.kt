@@ -130,13 +130,14 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
     }
 
     private suspend fun found(query: String): List<MediaItem> {
-        val q = query.trim()
         val all = rows()
-        val hits = if (q.isEmpty()) emptyList() else all.filter { it.title.contains(q, ignoreCase = true) || it.author.orEmpty().contains(q, ignoreCase = true) }
-        return AutoTree.books(hits).map(::item)
+        val id = withContext(Dispatchers.Main) { AudioPlayback.book?.takeIf { (AudioPlayback.player?.mediaItemCount ?: 0) > 0 }?.rowId() }
+        val current = all.firstOrNull { it.id == id }
+        val titles = if (current != null) titlesOf(current.id) else emptyList()
+        return AutoTree.search(all, current, titles, query).map(::item)
     }
 
-    /** The search button in the car: books of the 서재 whose title or author holds the words. */
+    /** The search button in the car: chapters of the loaded book first, then books of the 서재 (title or author). */
     override fun onSearch(
         session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?,
     ): ListenableFuture<LibraryResult<Void>> = later {

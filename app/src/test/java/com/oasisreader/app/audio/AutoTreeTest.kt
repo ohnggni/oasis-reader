@@ -61,4 +61,23 @@ class AutoTreeTest {
         assertEquals(listOf("t1", "t2"), AutoTree.chapterTitles(plain))
         assertEquals(listOf("가", "나", "다"), AutoTree.chapterTitles(plain.copy(chapters = listOf(AudioChapter(0, 0.0, "가"), AudioChapter(0, 5.0, "나"), AudioChapter(1, 0.0, "다")))))
     }
+
+    @Test fun searchPutsChaptersOfTheLoadedBookBeforeBooks() {
+        val a = AutoTree.Row("a", "별의 노래", "김", 1, 0)
+        val b = AutoTree.Row("b", "노래하는 숲", null, null, 0)
+        val n = AutoTree.search(listOf(a, b), a, listOf("서장", "노래의 시작", "끝"), "노래")
+        assertEquals(listOf("ch:a:1", "book:a", "book:b"), n.map { it.id })
+        assertEquals("별의 노래", n[0].subtitle)
+        assertTrue(n[0].playable && !n[0].browsable)
+    }
+
+    @Test fun searchMatchesAuthorIgnoringCaseAndSkipsChaptersWithoutLoadedBook() {
+        val a = AutoTree.Row("a", "책", "Kim", 1, 0)
+        assertEquals(listOf("book:a"), AutoTree.search(listOf(a), null, listOf("kim장"), "KIM").map { it.id })
+    }
+
+    @Test fun searchWithBlankQueryIsEmpty() {
+        val a = AutoTree.Row("a", "책", null, 1, 0)
+        assertTrue(AutoTree.search(listOf(a), a, listOf("장"), "  ").isEmpty())
+    }
 }
