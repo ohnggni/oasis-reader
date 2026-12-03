@@ -9,7 +9,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,8 +93,11 @@ internal fun AudioShelf(
     query: String, onQuery: (String) -> Unit, onSearch: () -> Unit,
     items: List<AudioItem>, hasMore: Boolean, loading: Boolean, page: Int, error: String?, web: BookOasisWeb,
     count: String?,
+    prefs: SharedPreferences, listState: MutableState<Boolean>, tileState: MutableIntState, place: com.oasisreader.app.meta.MetaPlace,
     load: (Int) -> Unit, onOpen: (AudioItem) -> Unit,
 ) {
+    val asList by listState
+    val tile by tileState
     Column {
         com.oasisreader.app.ui.CompactSearchField(
             value = query, onValueChange = onQuery, placeholder = "검색 (🔍 칩에서 제목·작가·주제)", onSearch = onSearch,
@@ -100,7 +109,7 @@ internal fun AudioShelf(
             horizontalArrangement = Arrangement.spacedBy(com.oasisreader.app.ui.MiniChipGap),
             verticalAlignment = Alignment.CenterVertically,
         ) { filters() }
-        com.oasisreader.app.ui.CountLine(count)
+        AudioCountRow(count, prefs, listState, tileState)
         when {
             error != null && items.isEmpty() -> Column(Modifier.padding(24.dp)) {
                 EmojiText("⚠️ $error", color = MaterialTheme.colorScheme.error)
@@ -108,10 +117,30 @@ internal fun AudioShelf(
             }
             loading && items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             items.isEmpty() -> Text("오디오북이 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            asList -> LazyColumn(Modifier.fillMaxSize(), state = place.rows, contentPadding = PaddingValues(bottom = 90.dp)) {
+                itemsIndexed(items, key = { i, it -> "${it.id}:${it.title}:$i" }) { i, it ->
+                    if (i == items.lastIndex && hasMore && !loading) LaunchedEffect(page) { load(page + 1) }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(it) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RemoteCover(it.cover?.let(web::absolute), it.title, { u -> web.bytes(u) }, Modifier.width(52.dp).height(52.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(it.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            it.author?.let { a -> Text(a, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            audioRowLine(it)?.let { l -> Text(l, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                        if (it.completed) EmojiText("✅", modifier = Modifier.padding(start = 8.dp))
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
             else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(110.dp),
+                state = place.tiles,
+                columns = GridCells.Adaptive(tile.dp),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 90.dp),
+                contentPadding = PaddingValues(bottom = 90.dp),
             ) {
                 itemsIndexed(items, key = { i, it -> "${it.id}:${it.title}:$i" }) { i, it ->
                     if (i == items.lastIndex && hasMore && !loading) LaunchedEffect(page) { load(page + 1) }
@@ -128,6 +157,28 @@ internal fun AudioShelf(
         }
     }
 }
+
+/** One line: how many (left) · 🔲 타일 ↔ 📃 목록 and 📐 크기 (right), kept apart from the book catalog's choice. */
+@Composable
+private fun AudioCountRow(count: String?, prefs: SharedPreferences, listState: MutableState<Boolean>, tileState: MutableIntState) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(com.oasisreader.app.ui.MiniChipGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) {
+            Text(
+                count.orEmpty(), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+        com.oasisreader.app.meta.SeriesViewChips(prefs, listState, tileState, listKey = "audio_list", tileKey = "audio_tile")
+    }
+}
+
+/** Under a title in the list: the 진행 (only when there is one). */
+internal fun audioRowLine(it: AudioItem): String? =
+    it.progress?.takeIf { p -> p > 0 }?.let { p -> "진행 ${p.toInt().coerceIn(0, 100)}%" }
 
 /** Categories with check boxes (none = 전체), like the book catalog. */
 @Composable

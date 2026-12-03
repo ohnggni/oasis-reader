@@ -76,6 +76,11 @@ fun AudiobookScreen(serverId: String, onBack: () -> Unit, onPlayer: () -> Unit, 
     val errorState = remember { mutableStateOf<String?>(null) }
     var error by errorState
     var open by remember { mutableStateOf<AudioItem?>(null) }
+    // 타일 ↔ 목록 and the tile size: the audiobooks' own choice, apart from the book catalog's
+    val listState = remember { mutableStateOf(prefs.getBoolean("audio_list", false)) }
+    val tileState = remember { mutableIntStateOf(prefs.getInt("audio_tile", com.oasisreader.app.meta.SERIES_TILE_DEFAULT).let { v -> com.oasisreader.app.meta.SERIES_TILE_STEPS.minBy { kotlin.math.abs(it - v) } }) }
+    // kept above the shelf, so the place stays while a book is open
+    val place = remember(listState.value) { com.oasisreader.app.meta.MetaPlace() }
 
     LaunchedEffect(server) {
         runCatching { web.get("/api/media/libraries", mapOf("type" to "audiobook")) }
@@ -94,7 +99,11 @@ fun AudiobookScreen(serverId: String, onBack: () -> Unit, onPlayer: () -> Unit, 
         libIdsState, readFilterState, activeState, fieldState, sortState, sortDescState,
         pageState, hasMoreState, totalState, loadingState, errorState,
     )
-    LaunchedEffect(server, libIds, readFilter, active, field, sort, sortDesc) { shelf.load(1) }
+    LaunchedEffect(server, libIds, readFilter, active, field, sort, sortDesc) {
+        // a new list starts at the top (asked for, never waited on: the one not on the screen is not laid out)
+        place.rows.requestScrollToItem(0); place.tiles.requestScrollToItem(0)
+        shelf.load(1)
+    }
     // the count follows the conditions, not the sort
     LaunchedEffect(server, libIds, readFilter, active, field) { shelf.loadTotal() }
 
@@ -121,6 +130,7 @@ fun AudiobookScreen(serverId: String, onBack: () -> Unit, onPlayer: () -> Unit, 
                 items.isNotEmpty() || !loading -> "🎧 " + com.oasisreader.app.ui.loadedCount(items.size, hasMore, "권")
                 else -> null
             },
+            prefs = prefs, listState = listState, tileState = tileState, place = place,
             load = { p -> scope.launch { shelf.load(p) } },
             onOpen = { open = it },
         )

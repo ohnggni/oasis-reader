@@ -149,12 +149,15 @@ internal fun MetaCountRow(
 
 /** 🔲 타일 ↔ 📃 목록 and the 📐 tile size: shared by the series list and the volumes inside a series. */
 @Composable
-internal fun SeriesViewChips(prefs: SharedPreferences, seriesListState: MutableState<Boolean>, seriesTileState: MutableIntState) {
+internal fun SeriesViewChips(
+    prefs: SharedPreferences, seriesListState: MutableState<Boolean>, seriesTileState: MutableIntState,
+    listKey: String = "series_list", tileKey: String = "series_tile",
+) {
     var seriesList by seriesListState
     var seriesTile by seriesTileState
     com.oasisreader.app.ui.MiniChip(
         if (seriesList) "📃" else "🔲", plain = true,
-        onClick = { seriesList = !seriesList; prefs.edit().putBoolean("series_list", seriesList).apply() },
+        onClick = { seriesList = !seriesList; prefs.edit().putBoolean(listKey, seriesList).apply() },
         description = if (seriesList) "목록으로 보는 중 (누르면 타일)" else "타일로 보는 중 (누르면 목록)",
     )
     if (!seriesList) {
@@ -168,7 +171,7 @@ internal fun SeriesViewChips(prefs: SharedPreferences, seriesListState: MutableS
                         value = SERIES_TILE_STEPS.indexOf(seriesTile).toFloat(),
                         onValueChange = {
                             seriesTile = SERIES_TILE_STEPS[Math.round(it).coerceIn(0, SERIES_TILE_STEPS.size - 1)]
-                            prefs.edit().putInt("series_tile", seriesTile).apply()
+                            prefs.edit().putInt(tileKey, seriesTile).apply()
                         },
                         valueRange = 0f..(SERIES_TILE_STEPS.size - 1).toFloat(),
                         steps = SERIES_TILE_STEPS.size - 2,
