@@ -249,7 +249,7 @@ object AudioPlayback {
                             .setAlbumArtist(b.author)
                             .setTrackNumber(i + 1).setTotalTrackCount(b.tracks.size)
                             .apply {
-                                val art = b.artworkFile?.let { Uri.fromFile(java.io.File(it)) } ?: b.coverUrl?.let { Uri.parse(it) }
+                                val art = b.artworkFile?.let { f -> AutoArt.uri(context, java.io.File(f)) ?: Uri.fromFile(java.io.File(f)) } ?: b.coverUrl?.let { Uri.parse(it) }
                                 art?.let { setArtworkUri(it) }
                             }
                             .build(),

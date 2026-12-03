@@ -1,16 +1,21 @@
 package com.oasisreader.app.audio
 
 import android.content.Context
+import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
-import com.oasisreader.app.data.BookStore
+import com.oasisreader.app.R
 import com.oasisreader.app.data.db.AppDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,8 +62,37 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
                 .setTitle(n.title).setSubtitle(n.subtitle).setArtist(n.subtitle)
                 .setIsBrowsable(n.browsable).setIsPlayable(n.playable)
                 .setMediaType(if (n.browsable) MediaMetadata.MEDIA_TYPE_FOLDER_AUDIO_BOOKS else MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                .apply { n.artRowId?.let { r -> AutoArt.cover(context, r)?.let { setArtworkUri(it) } } }
                 .build(),
         ).build()
+
+    /** Only Android Auto gets ⏪30 ⏩30 (the phone's notification and control center stay as they were). */
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        if (!session.isAutoCompanionController(controller) && !session.isAutomotiveController(controller))
+            return super.onConnect(session, controller)
+        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+            .add(SessionCommand(BACK, Bundle.EMPTY)).add(SessionCommand(FORWARD, Bundle.EMPTY)).build()
+        val layout = listOf(
+            CommandButton.Builder().setDisplayName("30초 뒤로").setIconResId(R.drawable.ic_auto_back30).setSessionCommand(SessionCommand(BACK, Bundle.EMPTY)).build(),
+            CommandButton.Builder().setDisplayName("30초 앞으로").setIconResId(R.drawable.ic_auto_fwd30).setSessionCommand(SessionCommand(FORWARD, Bundle.EMPTY)).build(),
+        )
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(commands).setCustomLayout(layout).build()
+    }
+
+    override fun onCustomCommand(
+        session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
+    ): ListenableFuture<SessionResult> = when (customCommand.customAction) {
+        BACK -> { AudioPlayback.seekBy(-SEEK_MS); Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS)) }
+        FORWARD -> { AudioPlayback.seekBy(SEEK_MS); Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS)) }
+        else -> super.onCustomCommand(session, controller, customCommand, args)
+    }
+
+    private companion object {
+        const val BACK = "og.back30"
+        const val FORWARD = "og.forward30"
+        const val SEEK_MS = 30_000L
+    }
 
     override fun onGetLibraryRoot(
         session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,
