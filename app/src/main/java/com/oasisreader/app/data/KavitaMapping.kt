@@ -58,9 +58,6 @@ object KavitaMapping {
 
     fun hasCover(of: KavitaCovered): Boolean = of.hasCoverImage == true || !of.coverImage.isNullOrBlank()
 
-    /** Neither field came: this server does not say. */
-    private fun coverUnsaid(of: KavitaCovered) = of.hasCoverImage == null && of.coverImage == null
-
     fun seriesCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/series-cover?seriesId=$id"
     fun volumeCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/volume-cover?volumeId=$id"
     fun chapterCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/chapter-cover?chapterId=$id"
@@ -86,7 +83,10 @@ object KavitaMapping {
         latestMtime = instant(s.lastChapterAddedUtc) ?: instant(s.lastChapterAdded),
         firstMtime = instant(s.created),
         // asked for too when the server does not say: without a picture there it stays the colour box
-        coverUrl = if (hasCover(s) || coverUnsaid(s)) seriesCover(base, s.id) else null,
+        // always asked, as Kavita's own OPDS does: a just-added series has no cover file named yet
+        // (Kavita makes covers a little after the scan); with none the server answers 404 and the tile
+        // draws its title cover
+        coverUrl = seriesCover(base, s.id),
         seriesId = s.id,
     )
 

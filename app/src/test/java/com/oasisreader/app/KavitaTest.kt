@@ -141,7 +141,7 @@ class KavitaTest {
         assertEquals("2026-11-01T11:00:00.500Z", s.latestMtime)
         assertEquals("$base/api/Image/series-cover?seriesId=2", s.coverUrl)
         assertTrue(s.bookCount < 0)
-        assertNull(p.items[1].coverUrl)
+        assertEquals("$base/api/Image/series-cover?seriesId=3", p.items[1].coverUrl)   // asked even when said to have none
         assertNull(p.items[1].firstMtime)
         assertNull(p.items[1].latestMtime)
         assertFalse(KavitaMapping.page(base, items, """{"currentPage":3,"itemsPerPage":50,"totalItems":120,"totalPages":3}""", 3, 50).hasMore)
@@ -162,7 +162,7 @@ class KavitaTest {
         assertEquals(
             listOf(
                 "$base/api/Image/series-cover?seriesId=2",
-                null,                                        // said to have none
+                "$base/api/Image/series-cover?seriesId=3",   // said to have none (just added): asked anyway
                 "$base/api/Image/series-cover?seriesId=4",   // nothing said: asked for
                 "$base/api/Image/series-cover?seriesId=5",
             ),
