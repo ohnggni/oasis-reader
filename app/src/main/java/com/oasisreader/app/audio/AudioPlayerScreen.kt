@@ -118,13 +118,17 @@ fun AudioPlayerScreen(onBack: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(16.dp))
-            val coverMod = Modifier.widthIn(max = 280.dp).fillMaxWidth().aspectRatio(1f)
+            // the picture in its own shape, in a place of one height: the buttons below stay where they are
+            val coverMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.4f).dp
+            val coverMod = Modifier.fillMaxWidth()
             val localCover = b.artworkFile?.let { java.io.File(it) }?.takeIf { it.isFile }
             when {
                 // 소장 오디오북 (and books with a 서재 cover): the phone's copy
-                localCover != null && (b.own || web == null) -> com.oasisreader.app.ui.BookCover(localCover, b.title, coverMod)
-                web != null -> RemoteCover(b.coverUrl, b.title, { u -> web.bytes(u) }, coverMod)
-                else -> Box(coverMod, contentAlignment = Alignment.Center) { EmojiText("🎧", fontSize = 64.sp) }
+                localCover != null && (b.own || web == null) ->
+                    com.oasisreader.app.ui.AudioCoverNaturalFile(localCover, b.title, 280.dp, coverMax, coverMod, fixedHeight = true)
+                web != null ->
+                    com.oasisreader.app.ui.AudioCoverNatural(b.coverUrl, b.title, { u -> web.bytes(u) }, 280.dp, coverMax, coverMod, fixedHeight = true)
+                else -> Box(coverMod.height(coverMax), contentAlignment = Alignment.Center) { EmojiText("🎧", fontSize = 64.sp) }
             }
             Spacer(Modifier.height(10.dp))
             PlayerHeadline(b) { picking = true }

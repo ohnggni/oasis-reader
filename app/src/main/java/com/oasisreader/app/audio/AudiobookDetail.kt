@@ -108,7 +108,7 @@ private fun AudiobookHeader(
     val pct by pctState
     val completed by completedState
     Row(Modifier.padding(16.dp)) {
-        RemoteCover(b.coverUrl, b.title, { u -> web.bytes(u) }, Modifier.width(120.dp).aspectRatio(1f))
+        com.oasisreader.app.ui.AudioCoverNatural(b.coverUrl, b.title, { u -> web.bytes(u) }, maxWidth = 120.dp, maxHeight = 200.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(b.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

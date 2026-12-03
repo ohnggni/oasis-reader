@@ -7,7 +7,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import com.oasisreader.app.ui.Text
@@ -63,12 +67,10 @@ private fun decodeSmall(bytes: ByteArray, maxH: Int = 600, want: IntSize = IntSi
     return Cover(small, read.full)
 }
 
-/** Book cover from a local thumbnail file, or a typographic placeholder. */
+/** The picture of a local cover file, read to fit the pixels it is shown at ([shownAt], set by a layout step); null until read. */
 @Composable
-fun BookCover(file: File?, title: String, modifier: Modifier = Modifier) {
+private fun localBitmap(file: File?, shownAt: androidx.compose.runtime.MutableState<IntSize>): Bitmap? {
     val key = file?.let { it.path + ":" + it.lastModified() }
-    // the pixels this cover is shown at, known after layout: the picture is read to fit them
-    val shownAt = remember { mutableStateOf(IntSize.Zero) }
     val cover by produceState(key?.let { CoverCache.mem.get(it) }, key) {
         if (key == null) return@produceState
         snapshotFlow { shownAt.value }.collect { want ->
@@ -80,13 +82,22 @@ fun BookCover(file: File?, title: String, modifier: Modifier = Modifier) {
             if (got != null) value = got
         }
     }
-    // a layout step (not onSizeChanged): it runs again for sure when a list gives this place to another book
-    val measured = modifier.layout { measurable, constraints ->
-        val p = measurable.measure(constraints)
-        shownAt.value = IntSize(p.width, p.height)
-        layout(p.width, p.height) { p.place(0, 0) }
-    }
-    CoverFrame(cover?.bmp, title, measured)
+    return cover?.bmp
+}
+
+/** A layout step (not onSizeChanged): it runs again for sure when a list gives this place to another book. */
+private fun Modifier.reportSize(shownAt: androidx.compose.runtime.MutableState<IntSize>) = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    shownAt.value = IntSize(p.width, p.height)
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+
+/** Book cover from a local thumbnail file, or a typographic placeholder. */
+@Composable
+fun BookCover(file: File?, title: String, modifier: Modifier = Modifier) {
+    // the pixels this cover is shown at, known after layout: the picture is read to fit them
+    val shownAt = remember { mutableStateOf(IntSize.Zero) }
+    CoverFrame(localBitmap(file, shownAt), title, modifier.reportSize(shownAt))
 }
 
 /** Cover that has to be fetched (OPDS thumbnail). */
@@ -188,3 +199,80 @@ private val placeholderPalette = listOf(
 )
 
 private fun placeholderColor(title: String) = placeholderPalette[(title.hashCode() and 0x7fffffff) % placeholderPalette.size]
+
+
+// ── audiobook covers: the whole picture, never cut ──
+
+/**
+ * Shelf tile or list row: a fixed frame (give it a size, e.g. aspectRatio 0.75) with the whole picture
+ * inside it; what is left over is the same picture, big and dimmed.
+ */
+@Composable
+fun AudioCover(url: String?, title: String, load: suspend (String) -> ByteArray, modifier: Modifier = Modifier) {
+    FramedCover(remoteBitmap(url, load), title, modifier)
+}
+
+/** [AudioCover] of a picture on the phone (소장 오디오북). */
+@Composable
+fun AudioCoverFile(file: File?, title: String, modifier: Modifier = Modifier) {
+    val shownAt = remember { mutableStateOf(IntSize.Zero) }
+    FramedCover(localBitmap(file, shownAt), title, modifier.reportSize(shownAt))
+}
+
+/**
+ * Detail and player: the picture in its own shape, at most [maxWidth] wide and [maxHeight] high; a
+ * square place until its shape is known. [fixedHeight]: the place is [maxHeight] high whatever the
+ * shape (the picture sits in the middle of it), so what is below does not move.
+ */
+@Composable
+fun AudioCoverNatural(
+    url: String?, title: String, load: suspend (String) -> ByteArray, maxWidth: Dp, maxHeight: Dp,
+    modifier: Modifier = Modifier, fixedHeight: Boolean = false,
+) {
+    NaturalCover(remoteBitmap(url, load), title, maxWidth, maxHeight, modifier, fixedHeight)
+}
+
+/** [AudioCoverNatural] of a picture on the phone. */
+@Composable
+fun AudioCoverNaturalFile(
+    file: File?, title: String, maxWidth: Dp, maxHeight: Dp, modifier: Modifier = Modifier, fixedHeight: Boolean = false,
+) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // the place is not laid out before the picture is known: read it for the biggest place it can have
+    val shownAt = remember(maxWidth, maxHeight) {
+        mutableStateOf(with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) })
+    }
+    NaturalCover(localBitmap(file, shownAt), title, maxWidth, maxHeight, modifier, fixedHeight)
+}
+
+/** The width and height of a picture of [ratio] (width / height) that fits in [maxW] x [maxH]. */
+internal fun fitInside(ratio: Float, maxW: Float, maxH: Float): Pair<Float, Float> {
+    val r = if (ratio.isFinite() && ratio > 0f) ratio else 1f
+    val w = minOf(maxW, maxH * r)
+    return w to w / r
+}
+
+@Composable
+private fun FramedCover(bmp: Bitmap?, title: String, modifier: Modifier) {
+    if (bmp == null) { CoverFrame(null, title, modifier); return }
+    val image = remember(bmp) { bmp.asImageBitmap() }
+    Box(modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black)) {
+        // the same picture, big (blurred where the phone can blur; else it is only dimmed)
+        Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize().blur(24.dp))
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.4f)))
+        Image(image, title, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
+    }
+}
+
+@Composable
+private fun NaturalCover(bmp: Bitmap?, title: String, maxWidth: Dp, maxHeight: Dp, modifier: Modifier, fixedHeight: Boolean) {
+    val ratio = if (bmp != null && bmp.height > 0) bmp.width.toFloat() / bmp.height else 1f
+    val (w, h) = fitInside(ratio, maxWidth.value, maxHeight.value)
+    val shown = Modifier.size(w.dp, h.dp)
+    val cover: @Composable () -> Unit = {
+        if (bmp == null) CoverFrame(null, title, shown)
+        else Image(remember(bmp) { bmp.asImageBitmap() }, title, contentScale = ContentScale.Fit, modifier = shown.clip(RoundedCornerShape(4.dp)))
+    }
+    if (fixedHeight) Box(modifier.height(maxHeight), contentAlignment = Alignment.Center) { cover() }
+    else Box(modifier) { cover() }
+}

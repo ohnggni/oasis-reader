@@ -45,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.oasisreader.app.ui.RemoteCover
 
 /** The 칩 row of the 서가: presets, 검색 대상, 카테고리, 읽음, 정렬. AudiobookScreen owns the states. */
 @Composable
@@ -124,7 +123,7 @@ internal fun AudioShelf(
                         Modifier.fillMaxWidth().clickable { onOpen(it) }.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RemoteCover(it.cover?.let(web::absolute), it.title, { u -> web.bytes(u) }, Modifier.width(52.dp).height(52.dp))
+                        com.oasisreader.app.ui.AudioCover(it.cover?.let(web::absolute), it.title, { u -> web.bytes(u) }, Modifier.width(52.dp).aspectRatio(0.75f))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(it.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -145,7 +144,7 @@ internal fun AudioShelf(
                 itemsIndexed(items, key = { i, it -> "${it.id}:${it.title}:$i" }) { i, it ->
                     if (i == items.lastIndex && hasMore && !loading) LaunchedEffect(page) { load(page + 1) }
                     Column(Modifier.padding(6.dp).clickable { onOpen(it) }) {
-                        RemoteCover(it.cover?.let(web::absolute), it.title, { u -> web.bytes(u) }, Modifier.fillMaxWidth().aspectRatio(1f))
+                        com.oasisreader.app.ui.AudioCover(it.cover?.let(web::absolute), it.title, { u -> web.bytes(u) }, Modifier.fillMaxWidth().aspectRatio(0.75f))
                         it.progress?.takeIf { p -> p > 0 }?.let { p ->
                             LinearProgressIndicator(progress = { (p / 100).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 3.dp).height(2.dp))
                         }
