@@ -128,6 +128,12 @@ object AudioPlayback {
     private var listenedMs = 0L
     private var lastTickAt = 0L
 
+    /** Told when the player was made anew, so [AudioService] can hand its session the new one. */
+    @Volatile var onPlayerChanged: (() -> Unit)? = null
+
+    /** The player for a service started from outside the app (Android Auto): made when it is not there yet. */
+    fun playerFor(context: Context): ExoPlayer = ensurePlayer(context, null)
+
     private fun ensurePlayer(context: Context, w: BookOasisWeb?): ExoPlayer {
         val existing = player
         // 소장 오디오북 need no bookoasis session: any player plays them
@@ -190,6 +196,7 @@ object AudioPlayback {
             }
         })
         player = p; if (w != null) web = w
+        if (existing != null) onPlayerChanged?.invoke()
         return p
     }
 

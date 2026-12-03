@@ -94,13 +94,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Android Auto: a media app (res/xml/automotive_app_desc.xml) -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
         <!-- 오디오북 (Media3): notification / lock screen / headset buttons -->
         <service
             android:name=".audio.AudioService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
 
