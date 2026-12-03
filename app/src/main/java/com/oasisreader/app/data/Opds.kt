@@ -99,7 +99,20 @@ class OpdsClient(private val server: Server) {
         }
     }
 
-    suspend fun fetch(url: String): OpdsFeed = withContext(Dispatchers.IO) {
+    suspend fun fetch(url: String): OpdsFeed {
+        // 128: a search inside a Kavita library is made from its API, not read from the OPDS
+        if (server.isKavita) KavitaSearch.parse(url)?.let { q -> return kavitaSearch(q) }
+        return fetchOpds(url)
+    }
+
+    private suspend fun kavitaSearch(q: KavitaSearch.Query): OpdsFeed {
+        val api = KavitaApi(server)
+        val page = api.series(q.library?.toString(), q.text, "name_asc", q.page, null)
+        val names = if (q.library == null) api.libraries().associate { it.id to it.name } else emptyMap()
+        return KavitaSearch.feed(q, page, names, server.catalogUrl, KavitaApi.PAGE)
+    }
+
+    private suspend fun fetchOpds(url: String): OpdsFeed = withContext(Dispatchers.IO) {
         val feed = http.newCall(request(url)).execute().use { r ->
             check(r)
             val finalUrl = r.request.url.toString()
