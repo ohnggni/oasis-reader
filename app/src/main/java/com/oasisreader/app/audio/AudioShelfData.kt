@@ -7,6 +7,7 @@ import androidx.compose.runtime.State
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -34,6 +35,9 @@ internal data class AudioItem(
     val added: String? = null,       // latest_added (for merging several categories by date)
     val folder: String? = null,      // anchor_dir (for merging by folder name)
 )
+/** The list's page size: page=N of the server is counted in these. */
+internal const val PAGE_SIZE = 40
+
 internal data class AudioLibrary(val id: String, val name: String)
 
 internal fun JsonElement.toItem(): AudioItem? {
@@ -128,6 +132,8 @@ internal class AudioShelfLoader(
     fieldState: State<String>, sortState: State<AudioSort>, sortDescState: State<Boolean>,
     pageState: MutableIntState, hasMoreState: MutableState<Boolean>, totalState: MutableState<Int?>,
     loadingState: MutableState<Boolean>, errorState: MutableState<String?>,
+    private val slots: com.oasisreader.app.meta.PageSlots<AudioItem>, private val slotsVersion: MutableIntState,
+    private val totalKey: MutableState<List<Any?>?>,   // the conditions the total in [totalState] was asked for
 ) {
     private val libIds by libIdsState
     private val readFilter by readFilterState
@@ -140,6 +146,7 @@ internal class AudioShelfLoader(
     private var total by totalState
     private var loading by loadingState
     private var error by errorState
+    val isLoading: Boolean get() = loading
 
     private val sortKey: (AudioItem) -> String = { a ->
         when (sort) {
@@ -153,20 +160,20 @@ internal class AudioShelfLoader(
             "type" to "audiobook", "library_id" to lib,
             "search" to searchWithField(active, field),
             "read_filter" to readFilterParam(readFilter),
-            "sort" to sort.api(sortDesc), "page" to pg, "limit" to 40,
+            "sort" to sort.api(sortDesc), "page" to pg, "limit" to PAGE_SIZE,
         ))
         val list = o.firstList("items", "series", "data", "list", "books").mapNotNull { it.toItem() }
-        val more = (o["has_more"] as? JsonPrimitive)?.contentOrNull == "true" || (o["has_more"] == null && list.size >= 40)
+        val more = (o["has_more"] as? JsonPrimitive)?.contentOrNull == "true" || (o["has_more"] == null && list.size >= PAGE_SIZE)
         return list to more
     }
     /**
      * How many match: list-totals of each chosen category (or of all), asked with the list's own search and
-     * 읽음 filter, and added up. The screen calls it when those change, not for the sort; null when any answer fails
+     * 읽음 filter, and added up. Only asked again when the conditions in [key] changed, not for the sort; null when any answer fails
      * (the screen then counts what it has loaded).
      */
-    suspend fun loadTotal() {
+    private suspend fun loadTotal(key: List<Any?>) {
         val libs = if (libIds.isEmpty()) listOf("all") else libIds.sorted().map { it.toString() }
-        total = null
+        total = null; totalKey.value = null
         try {
             var sum = 0
             for (lib in libs) {
@@ -176,9 +183,41 @@ internal class AudioShelfLoader(
                 ))
                 sum += parseSeriesTotal(o) ?: return
             }
-            total = sum
+            total = sum; totalKey.value = key
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) { /* the loaded count stands in */ }
+    }
+
+    /**
+     * A new list: page 1 and, when the conditions changed, the total — then, for one category (or all)
+     * with a known total, every place of the list is made ([slots]) and the other pages come as they are looked at.
+     */
+    suspend fun reload(key: List<Any?>) = kotlinx.coroutines.coroutineScope {
+        val ask = if (key != totalKey.value) async { loadTotal(key) } else null
+        load(1)
+        ask?.await()
+        enterSlots()
+    }
+
+    private fun enterSlots() {
+        val t = total ?: return
+        if (libIds.size > 1 || !hasMore || items.isEmpty() || t <= items.size) return
+        slots.start(t, PAGE_SIZE)
+        slots.put(1, slots.epoch, items.toList())
+        slotsVersion.intValue++
+        hasMore = false
+    }
+
+    /** Page [p] of the list into its places. False: it did not come. */
+    suspend fun loadSlot(p: Int, epoch: Int): Boolean = try {
+        val (list, _) = fetch(libIds.firstOrNull()?.toString() ?: "all", p)
+        val ok = slots.put(p, epoch, list)
+        if (ok) slotsVersion.intValue++
+        ok
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        slots.failed(p, epoch); throw e
+    } catch (e: Exception) {
+        slots.failed(p, epoch); false
     }
 
     /** p == 1: start over; otherwise one more page from every category that still has more. */
@@ -186,7 +225,7 @@ internal class AudioShelfLoader(
         loading = true; error = null
         try {
             val libs = if (libIds.isEmpty()) listOf("all") else libIds.sorted().map { it.toString() }
-            if (p == 1) { items.clear(); cursors.clear(); done.clear(); page = 0; libs.forEach { cursors[it] = 1 } }
+            if (p == 1) { slots.reset(); slotsVersion.intValue++; items.clear(); cursors.clear(); done.clear(); page = 0; libs.forEach { cursors[it] = 1 } }
             val batch = ArrayList<AudioItem>()
             for (lib in libs) {
                 if (lib in done) continue

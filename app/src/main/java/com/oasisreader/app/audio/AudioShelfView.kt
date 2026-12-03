@@ -5,7 +5,11 @@ import android.content.SharedPreferences
 import com.oasisreader.app.ui.OgMenu
 import com.oasisreader.app.ui.EmojiText
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import com.oasisreader.app.ui.FastScroller
+import com.oasisreader.app.ui.grouped
+import com.oasisreader.app.ui.scrollTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -93,10 +97,16 @@ internal fun AudioShelf(
     items: List<AudioItem>, hasMore: Boolean, loading: Boolean, page: Int, error: String?, web: BookOasisWeb,
     count: String?,
     prefs: SharedPreferences, listState: MutableState<Boolean>, tileState: MutableIntState, place: com.oasisreader.app.meta.MetaPlace,
+    slots: com.oasisreader.app.meta.PageSlots<AudioItem>, slotsVersion: Int,
     load: (Int) -> Unit, onOpen: (AudioItem) -> Unit,
 ) {
     val asList by listState
     val tile by tileState
+    // with a known size every place is on the list; the ones not come yet are empty
+    val slotted = slots.takeIf { it.active && slotsVersion >= 0 }
+    val shown = slotted?.size ?: items.size
+    val itemAt: (Int) -> AudioItem? = { i -> if (slotted != null) slotted.get(i) else items.getOrNull(i) }
+    val keyAt: (Int) -> String = { i -> itemAt(i)?.let { "${it.id}:${it.title}:$i" } ?: "~$i" }
     Column {
         com.oasisreader.app.ui.CompactSearchField(
             value = query, onValueChange = onQuery, placeholder = "검색 (🔍 칩에서 제목·작가·주제)", onSearch = onSearch,
@@ -110,15 +120,18 @@ internal fun AudioShelf(
         ) { filters() }
         AudioCountRow(count, prefs, listState, tileState)
         when {
-            error != null && items.isEmpty() -> Column(Modifier.padding(24.dp)) {
+            error != null && shown == 0 -> Column(Modifier.padding(24.dp)) {
                 EmojiText("⚠️ $error", color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { load(1) }) { Text("다시 시도") }
             }
-            loading && items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            items.isEmpty() -> Text("오디오북이 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-            asList -> LazyColumn(Modifier.fillMaxSize(), state = place.rows, contentPadding = PaddingValues(bottom = 90.dp)) {
-                itemsIndexed(items, key = { i, it -> "${it.id}:${it.title}:$i" }) { i, it ->
-                    if (i == items.lastIndex && hasMore && !loading) LaunchedEffect(page) { load(page + 1) }
+            loading && shown == 0 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            shown == 0 -> Text("오디오북이 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            asList -> Box(Modifier.fillMaxSize()) {
+              LazyColumn(Modifier.fillMaxSize(), state = place.rows, contentPadding = PaddingValues(bottom = 90.dp)) {
+                items(shown, key = keyAt) { i ->
+                    val it = itemAt(i)
+                    if (it == null) { AudioRowGap(); return@items }
+                    if (slotted == null && i == items.lastIndex && hasMore && !loading) LaunchedEffect(page) { load(page + 1) }
                     Row(
                         Modifier.fillMaxWidth().clickable { onOpen(it) }.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -134,15 +147,20 @@ internal fun AudioShelf(
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 }
+              }
+              FastScroller(remember(place.rows) { place.rows.scrollTarget() }, { audioBubble(itemAt(it), it) })
             }
-            else -> LazyVerticalGrid(
+            else -> Box(Modifier.fillMaxSize()) {
+              LazyVerticalGrid(
                 state = place.tiles,
                 columns = GridCells.Adaptive(tile.dp),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 contentPadding = PaddingValues(bottom = 90.dp),
-            ) {
-                itemsIndexed(items, key = { i, it -> "${it.id}:${it.title}:$i" }) { i, it ->
-                    if (i == items.lastIndex && hasMore && !loading) LaunchedEffect(page) { load(page + 1) }
+              ) {
+                items(shown, key = keyAt) { i ->
+                    val it = itemAt(i)
+                    if (it == null) { AudioTileGap(); return@items }
+                    if (slotted == null && i == items.lastIndex && hasMore && !loading) LaunchedEffect(page) { load(page + 1) }
                     Column(Modifier.padding(6.dp).clickable { onOpen(it) }) {
                         com.oasisreader.app.ui.AudioCover(it.cover?.let(web::absolute), it.title, { u -> web.bytes(u) }, Modifier.fillMaxWidth().aspectRatio(0.75f))
                         it.progress?.takeIf { p -> p > 0 }?.let { p ->
@@ -153,8 +171,40 @@ internal fun AudioShelf(
                         audioDate(it.added)?.let { d -> Text(d, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
                     }
                 }
+              }
+              FastScroller(remember(place.tiles) { place.tiles.scrollTarget() }, { audioBubble(itemAt(it), it) })
             }
         }
+    }
+}
+
+/** The fast-scroll bubble: the title's initial; for a place not come yet, how far down it is. */
+private fun audioBubble(a: AudioItem?, i: Int): String? =
+    if (a != null) com.oasisreader.app.data.ShelfSearch.initial(a.title) else "약 ${(i + 1).grouped()}번째"
+
+private val GapColor @Composable get() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+
+/** An empty place in the list: its page has not come. */
+@Composable
+private fun AudioRowGap() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(52.dp).aspectRatio(0.75f).background(GapColor))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth(0.6f).height(14.dp).background(GapColor))
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth(0.35f).height(10.dp).background(GapColor))
+        }
+    }
+    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun AudioTileGap() {
+    Column(Modifier.padding(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.75f).background(GapColor))
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth(0.7f).height(12.dp).background(GapColor))
     }
 }
 

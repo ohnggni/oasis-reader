@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.oasisreader.app.data.ServerSettings
 import com.oasisreader.app.ui.TopBar
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 
 /**
@@ -94,18 +95,37 @@ fun AudiobookScreen(serverId: String, onBack: () -> Unit, onPlayer: () -> Unit, 
     // little out of order at the seams, never empty while any category has more)
     val cursors = remember(server) { HashMap<String, Int>() }       // library ("all" = none chosen) → next page
     val done = remember(server) { HashSet<String>() }
+    // with a known size (one category or all) every place is on the list; the pages come as they are looked at
+    val slots = remember(server) { com.oasisreader.app.meta.PageSlots<AudioItem> { "${it.libraryId}:${it.id}:${it.title}" } }
+    val slotsVersionState = remember(server) { mutableIntStateOf(0) }
+    val slotsVersion by slotsVersionState
+    val totalKeyState = remember(server) { mutableStateOf<List<Any?>?>(null) }
     val shelf = AudioShelfLoader(
         web, items, cursors, done,
         libIdsState, readFilterState, activeState, fieldState, sortState, sortDescState,
         pageState, hasMoreState, totalState, loadingState, errorState,
+        slots, slotsVersionState, totalKeyState,
     )
     LaunchedEffect(server, libIds, readFilter, active, field, sort, sortDesc) {
         // a new list starts at the top (asked for, never waited on: the one not on the screen is not laid out)
         place.rows.requestScrollToItem(0); place.tiles.requestScrollToItem(0)
-        shelf.load(1)
+        // the count follows the conditions, not the sort
+        shelf.reload(listOf(libIds, readFilter, active, field))
     }
-    // the count follows the conditions, not the sort
-    LaunchedEffect(server, libIds, readFilter, active, field) { shelf.loadTotal() }
+    // when the list has been still for a moment, fetch the pages under the eyes that are not here yet
+    val shelfNow by androidx.compose.runtime.rememberUpdatedState(shelf)
+    LaunchedEffect(place, listState.value) {
+        @OptIn(kotlinx.coroutines.FlowPreview::class)
+        androidx.compose.runtime.snapshotFlow {
+            val v = slotsVersionState.intValue
+            val shown = if (listState.value) place.rows.layoutInfo.visibleItemsInfo.map { it.index } else place.tiles.layoutInfo.visibleItemsInfo.map { it.index }
+            Triple(shown.minOrNull() ?: 0, shown.maxOrNull() ?: 0, v)
+        }.debounce(300).collect { (first, last, _) ->
+            if (!slots.active || shelfNow.isLoading) return@collect
+            val e = slots.epoch
+            for (p in slots.pick(first, last)) scope.launch { shelfNow.loadSlot(p, e) }
+        }
+    }
 
     BackHandler { if (open != null) open = null else onBack() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -131,7 +151,8 @@ fun AudiobookScreen(serverId: String, onBack: () -> Unit, onPlayer: () -> Unit, 
                 else -> null
             },
             prefs = prefs, listState = listState, tileState = tileState, place = place,
-            load = { p -> scope.launch { shelf.load(p) } },
+            slots = slots, slotsVersion = slotsVersion,
+            load = { p -> scope.launch { if (p == 1) shelf.reload(listOf(libIds, readFilter, active, field)) else shelf.load(p) } },
             onOpen = { open = it },
         )
     }
