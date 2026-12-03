@@ -129,6 +129,30 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
         if (n == null) LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE) else LibraryResult.ofItem(item(n), null)
     }
 
+    private suspend fun found(query: String): List<MediaItem> {
+        val q = query.trim()
+        val all = rows()
+        val hits = if (q.isEmpty()) emptyList() else all.filter { it.title.contains(q, ignoreCase = true) || it.author.orEmpty().contains(q, ignoreCase = true) }
+        return AutoTree.books(hits).map(::item)
+    }
+
+    /** The search button in the car: books of the 서재 whose title or author holds the words. */
+    override fun onSearch(
+        session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<Void>> = later {
+        session.notifySearchResultChanged(browser, query, found(query).size, params)
+        LibraryResult.ofVoid()
+    }
+
+    override fun onGetSearchResult(
+        session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?,
+    ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = later {
+        val size = pageSize.coerceAtLeast(1)
+        val list = found(query)
+        val from = (page.coerceAtLeast(0) * size).coerceAtMost(list.size)
+        LibraryResult.ofItemList(ImmutableList.copyOf(list.drop(from).take(size)), params)
+    }
+
     /**
      * An entry was picked in the car: open that book (and the chapter) and play. The items handed to the
      * player are the ones it holds after that, so the session does not start the book over.
