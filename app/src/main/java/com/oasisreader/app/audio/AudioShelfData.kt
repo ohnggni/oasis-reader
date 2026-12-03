@@ -82,6 +82,13 @@ internal fun searchWithField(text: String, field: String): String? {
     }
 }
 
+/** The server's read_filter for the app's 읽음 칩 value ("listening" / "done" / ""). */
+internal fun readFilterParam(v: String): String? = when (v) {
+    "listening" -> "exclude_read"
+    "done" -> "only_read"
+    else -> null
+}
+
 /** The categories in a /api/media/libraries answer. */
 internal fun audioLibraries(o: JsonObject): List<AudioLibrary> = o.firstList("libraries").mapNotNull { l ->
     val id = l.str("id") ?: return@mapNotNull null
@@ -115,8 +122,6 @@ internal class AudioShelfLoader(
     private var loading by loadingState
     private var error by errorState
 
-    private fun keep(it: AudioItem): Boolean =
-        when (readFilter) { "done" -> it.completed; "listening" -> !it.completed; else -> true }
     private val sortKey: (AudioItem) -> String = { a ->
         when (sort) {
             AudioSort.NAME -> a.title
@@ -128,6 +133,7 @@ internal class AudioShelfLoader(
         val o = web.get("/api/media/list", mapOf(
             "type" to "audiobook", "library_id" to lib,
             "search" to searchWithField(active, field),
+            "read_filter" to readFilterParam(readFilter),
             "sort" to sort.api(sortDesc), "page" to pg, "limit" to 40,
         ))
         val list = o.firstList("items", "series", "data", "list", "books").mapNotNull { it.toItem() }
@@ -138,33 +144,26 @@ internal class AudioShelfLoader(
         val more = (o["has_more"] as? JsonPrimitive)?.contentOrNull == "true" || (o["has_more"] == null && list.size >= 40)
         return list to more
     }
-    /** p == 1: start over; otherwise one more round from every category that still has more. */
+    /** p == 1: start over; otherwise one more page from every category that still has more. */
     suspend fun load(p: Int) {
         loading = true; error = null
         try {
             val libs = if (libIds.isEmpty()) listOf("all") else libIds.sorted().map { it.toString() }
             if (p == 1) { items.clear(); cursors.clear(); done.clear(); totals.clear(); page = 0; libs.forEach { cursors[it] = 1 } }
-            var added = 0
-            var rounds = 0
-            do {
-                val batch = ArrayList<AudioItem>()
-                for (lib in libs) {
-                    if (lib in done) continue
-                    val pg = cursors[lib] ?: 1
-                    val (list, more) = fetch(lib, pg)
-                    batch += list.filter(::keep)
-                    cursors[lib] = pg + 1
-                    if (!more) done += lib
-                }
-                val cmp = compareBy<AudioItem, String>(com.oasisreader.app.data.ShelfSearch.natural) { sortKey(it) }
-                val sorted = if (libs.size > 1) batch.sortedWith(if (sortDesc) cmp.reversed() else cmp) else batch
-                items.addAll(sorted); added += sorted.size
-                page++
-                rounds++
-                // the 읽음 filter can leave a round empty: read on a little, then stop (more stays offered)
-            } while (added < 24 && done.size < libs.size && rounds < 6)
+            val batch = ArrayList<AudioItem>()
+            for (lib in libs) {
+                if (lib in done) continue
+                val pg = cursors[lib] ?: 1
+                val (list, more) = fetch(lib, pg)
+                batch += list
+                cursors[lib] = pg + 1
+                if (!more) done += lib
+            }
+            val cmp = compareBy<AudioItem, String>(com.oasisreader.app.data.ShelfSearch.natural) { sortKey(it) }
+            items.addAll(if (libs.size > 1) batch.sortedWith(if (sortDesc) cmp.reversed() else cmp) else batch)
+            page++
             hasMore = done.size < libs.size
-            total = if (readFilter.isEmpty() && totals.keys.containsAll(libs)) libs.sumOf { totals[it] ?: 0 } else null
+            total = if (totals.keys.containsAll(libs)) libs.sumOf { totals[it] ?: 0 } else null
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName
         } finally { loading = false }

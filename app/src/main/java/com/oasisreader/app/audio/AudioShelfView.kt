@@ -107,11 +107,6 @@ internal fun AudioShelf(
                 TextButton(onClick = { load(1) }) { Text("다시 시도") }
             }
             loading && items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            // nothing yet but more to look through (the 읽음 filter): offer to read on, never a dead end
-            items.isEmpty() && hasMore -> Column(Modifier.padding(24.dp)) {
-                Text("아직 맞는 오디오북을 못 찾았습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { load(page + 1) }) { EmojiText("🔎 더 찾아보기") }
-            }
             items.isEmpty() -> Text("오디오북이 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(110.dp),
