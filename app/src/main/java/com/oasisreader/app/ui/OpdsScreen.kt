@@ -207,7 +207,7 @@ fun OpdsScreen(
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         OpdsHeader(
             app, context, client, scope, serverId, server.name, path, isFav, favoritesState, lastPlace,
-            editFavoritesState, rootSearch, queryState, ::back, onOpenSettings, onOrganized,
+            editFavoritesState, rootSearch, queryState, ::back, onOpenSettings, onOrganized, kavita = server.isKavita,
         )
 
         OpdsFeedBody(

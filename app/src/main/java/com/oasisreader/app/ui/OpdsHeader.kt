@@ -33,6 +33,7 @@ internal fun OpdsHeader(
     path: OpdsPath, isFav: Boolean, favoritesState: MutableState<List<OpdsFavorites.Place>>, lastPlace: OpdsFavorites.Place?,
     editFavoritesState: MutableState<Boolean>, rootSearch: OpdsFeed?, queryState: MutableState<String>,
     onBack: () -> Unit, onOpenSettings: () -> Unit, onOrganized: (() -> Unit)?,
+    kavita: Boolean = false,
 ) {
     val stack = path.stack
     val labels = path.labels
@@ -86,14 +87,19 @@ internal fun OpdsHeader(
     rootSearch?.let { sf ->
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        // 128 (Kavita): inside a library the search stays in it (the innermost one on the path)
+        val libStep = if (kavita) com.oasisreader.app.data.KavitaSearch.libraryStep(stack.toList()) else null
         com.oasisreader.app.ui.CompactSearchField(
             value = query,
             onValueChange = { query = it },
-            placeholder = "제목·저자 검색",
+            placeholder = if (libStep != null) "${labels.getOrNull(libStep) ?: ""}에서 검색" else "제목·저자 검색",
             onSearch = {
                 keyboard?.hide(); focus.clearFocus()
                 val q = query.trim()
-                if (q.isNotEmpty()) scope.launch {
+                if (q.isNotEmpty() && kavita) {
+                    val lib = libStep?.let { com.oasisreader.app.data.KavitaSearch.libraryOf(stack[it]) }
+                    path.open(com.oasisreader.app.data.KavitaSearch.url(com.oasisreader.app.data.KavitaSearch.Query(lib, q)), "검색: $q")
+                } else if (q.isNotEmpty()) scope.launch {
                     val u = runCatching { client.searchUrl(sf, q) }.getOrNull()
                     if (u != null) path.open(u, "검색: $q")
                     else android.widget.Toast.makeText(context, "검색 주소를 찾지 못했습니다", android.widget.Toast.LENGTH_SHORT).show()
