@@ -71,7 +71,6 @@ fun AudiobookScreen(serverId: String, onBack: () -> Unit, onPlayer: () -> Unit, 
     val hasMore by hasMoreState
     val totalState = remember { mutableStateOf<Int?>(null) }
     val total by totalState
-    val totals = remember(server) { HashMap<String, Int>() }   // all that match, when the server says and no app-side filter applies
     val loadingState = remember { mutableStateOf(false) }
     val loading by loadingState
     val errorState = remember { mutableStateOf<String?>(null) }
@@ -91,11 +90,13 @@ fun AudiobookScreen(serverId: String, onBack: () -> Unit, onPlayer: () -> Unit, 
     val cursors = remember(server) { HashMap<String, Int>() }       // library ("all" = none chosen) → next page
     val done = remember(server) { HashSet<String>() }
     val shelf = AudioShelfLoader(
-        web, items, totals, cursors, done,
+        web, items, cursors, done,
         libIdsState, readFilterState, activeState, fieldState, sortState, sortDescState,
         pageState, hasMoreState, totalState, loadingState, errorState,
     )
     LaunchedEffect(server, libIds, readFilter, active, field, sort, sortDesc) { shelf.load(1) }
+    // the count follows the conditions, not the sort
+    LaunchedEffect(server, libIds, readFilter, active, field) { shelf.loadTotal() }
 
     BackHandler { if (open != null) open = null else onBack() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

@@ -89,6 +89,10 @@ internal fun readFilterParam(v: String): String? = when (v) {
     else -> null
 }
 
+/** total_series_count of a /api/media/list-totals answer (the screen's 권); null when it is not there. */
+internal fun parseSeriesTotal(o: JsonObject): Int? =
+    if ((o["success"] as? JsonPrimitive)?.contentOrNull == "false") null else o.int("total_series_count")?.takeIf { it >= 0 }
+
 /** The categories in a /api/media/libraries answer. */
 internal fun audioLibraries(o: JsonObject): List<AudioLibrary> = o.firstList("libraries").mapNotNull { l ->
     val id = l.str("id") ?: return@mapNotNull null
@@ -102,7 +106,6 @@ internal fun audioLibraries(o: JsonObject): List<AudioLibrary> = o.firstList("li
 internal class AudioShelfLoader(
     private val web: BookOasisWeb,
     private val items: SnapshotStateList<AudioItem>,
-    private val totals: HashMap<String, Int>,   // all that match, when the server says and no app-side filter applies
     private val cursors: HashMap<String, Int>,  // library ("all" = none chosen) → next page
     private val done: HashSet<String>,
     libIdsState: State<Set<Int>>, readFilterState: State<String>, activeState: State<String>,
@@ -137,19 +140,37 @@ internal class AudioShelfLoader(
             "sort" to sort.api(sortDesc), "page" to pg, "limit" to 40,
         ))
         val list = o.firstList("items", "series", "data", "list", "books").mapNotNull { it.toItem() }
-        if (pg == 1) {
-            val pgo = o["pagination"] as? JsonObject
-            (o.int("total", "total_count", "totalCount", "count") ?: pgo?.int("total", "total_count", "count"))?.let { totals[lib] = it }
-        }
         val more = (o["has_more"] as? JsonPrimitive)?.contentOrNull == "true" || (o["has_more"] == null && list.size >= 40)
         return list to more
     }
+    /**
+     * How many match: list-totals of each chosen category (or of all), asked with the list's own search and
+     * 읽음 filter, and added up. The screen calls it when those change, not for the sort; null when any answer fails
+     * (the screen then counts what it has loaded).
+     */
+    suspend fun loadTotal() {
+        val libs = if (libIds.isEmpty()) listOf("all") else libIds.sorted().map { it.toString() }
+        total = null
+        try {
+            var sum = 0
+            for (lib in libs) {
+                val o = web.get("/api/media/list-totals", mapOf(
+                    "type" to "audiobook", "library_id" to lib,
+                    "search" to searchWithField(active, field), "read_filter" to readFilterParam(readFilter),
+                ))
+                sum += parseSeriesTotal(o) ?: return
+            }
+            total = sum
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { /* the loaded count stands in */ }
+    }
+
     /** p == 1: start over; otherwise one more page from every category that still has more. */
     suspend fun load(p: Int) {
         loading = true; error = null
         try {
             val libs = if (libIds.isEmpty()) listOf("all") else libIds.sorted().map { it.toString() }
-            if (p == 1) { items.clear(); cursors.clear(); done.clear(); totals.clear(); page = 0; libs.forEach { cursors[it] = 1 } }
+            if (p == 1) { items.clear(); cursors.clear(); done.clear(); page = 0; libs.forEach { cursors[it] = 1 } }
             val batch = ArrayList<AudioItem>()
             for (lib in libs) {
                 if (lib in done) continue
@@ -163,7 +184,6 @@ internal class AudioShelfLoader(
             items.addAll(if (libs.size > 1) batch.sortedWith(if (sortDesc) cmp.reversed() else cmp) else batch)
             page++
             hasMore = done.size < libs.size
-            total = if (totals.keys.containsAll(libs)) libs.sumOf { totals[it] ?: 0 } else null
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName
         } finally { loading = false }
