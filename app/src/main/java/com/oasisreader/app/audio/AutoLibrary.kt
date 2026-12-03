@@ -29,9 +29,10 @@ import kotlinx.coroutines.withContext
  */
 internal class AutoLibrary(private val context: Context, private val scope: CoroutineScope) : MediaLibrarySession.Callback {
 
+    /** Runs off the main thread: Media3 may block the main thread on these futures, so they must never need it to finish. */
     private fun <T> later(block: suspend () -> T): ListenableFuture<T> {
         val f = SettableFuture.create<T>()
-        scope.launch { try { f.set(block()) } catch (e: kotlinx.coroutines.CancellationException) { f.cancel(false); throw e } catch (e: Exception) { f.setException(e) } }
+        scope.launch(Dispatchers.IO) { try { f.set(block()) } catch (e: kotlinx.coroutines.CancellationException) { f.cancel(false); throw e } catch (e: Exception) { f.setException(e) } }
         return f
     }
 
@@ -47,7 +48,7 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
     }
 
     private suspend fun titlesOf(rowId: String): List<String> = withContext(Dispatchers.IO) {
-        val loaded = AudioPlayback.book?.takeIf { it.rowId() == rowId }
+        val loaded = withContext(Dispatchers.Main) { AudioPlayback.book?.takeIf { it.rowId() == rowId } }
         when {
             loaded != null -> AutoTree.chapterTitles(loaded)
             else -> OwnAudio.read(context, rowId)?.let { AutoTree.chapterTitles(it.book) }
@@ -96,13 +97,13 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
 
     override fun onGetLibraryRoot(
         session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,
-    ): ListenableFuture<LibraryResult<MediaItem>> = later {
+    ): ListenableFuture<LibraryResult<MediaItem>> = Futures.immediateFuture(
         LibraryResult.ofItem(
             MediaItem.Builder().setMediaId(AutoTree.ROOT)
                 .setMediaMetadata(MediaMetadata.Builder().setIsBrowsable(true).setIsPlayable(false).build()).build(),
             params,
-        )
-    }
+        ),
+    )
 
     override fun onGetChildren(
         session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?,
@@ -139,8 +140,10 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
             ?: return super.onSetMediaItems(session, controller, mediaItems, startIndex, startPositionMs)
         return later {
             start(target)
-            val p = AudioPlayback.player ?: throw IllegalStateException("재생기가 없습니다")
-            MediaSession.MediaItemsWithStartPosition((0 until p.mediaItemCount).map { p.getMediaItemAt(it) }, p.currentMediaItemIndex, p.currentPosition)
+            withContext(Dispatchers.Main) {
+                val p = AudioPlayback.player ?: throw IllegalStateException("재생기가 없습니다")
+                MediaSession.MediaItemsWithStartPosition((0 until p.mediaItemCount).map { p.getMediaItemAt(it) }, p.currentMediaItemIndex, p.currentPosition)
+            }
         }
     }
 
@@ -150,7 +153,7 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
             is AutoTree.Target.Play -> t.rowId
             is AutoTree.Target.Chapter -> t.rowId
         }
-        val loaded = AudioPlayback.book?.rowId() == id && (AudioPlayback.player?.mediaItemCount ?: 0) > 0
+        val loaded = withContext(Dispatchers.Main) { AudioPlayback.book?.rowId() == id && (AudioPlayback.player?.mediaItemCount ?: 0) > 0 }
         if (loaded) withContext(Dispatchers.Main) { AudioPlayback.player?.play() }
         else {
             val row = withContext(Dispatchers.IO) { AppDatabase.get(context).books().get(id) } ?: throw IllegalStateException("서재에 없는 책입니다")

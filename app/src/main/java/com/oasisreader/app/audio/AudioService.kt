@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
  */
 class AudioService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
+    // AutoLibrary.later runs on IO (not this Main scope): Media3 blocks the main thread on its futures
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
 
     override fun onCreate() {
