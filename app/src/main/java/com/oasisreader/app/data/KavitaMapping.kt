@@ -53,35 +53,122 @@ object KavitaMapping {
         sortOptions = d.sortOptions ?: KavitaSort(FIELD_NAME, true), limitTo = d.limitTo,
     )
 
+    private const val FIELD_SUMMARY = 0
+    private const val FIELD_TAGS = 6
+    private const val FIELD_PUBLISHER = 10
+    private const val FIELD_WRITERS = 17
+    private const val FIELD_GENRES = 18
+
+    /** Where a search looks (134): the keys the screen keeps. */
+    const val BY_TITLE = "title"
+    const val BY_SUMMARY = "summary"
+    const val BY_GENRE = "genre"
+    const val BY_TAG = "tag"
+    const val BY_WRITER = "writer"
+
+    /** The numbers of the names that contain [q] (not asking upper or lower case), in the list's order. */
+    fun matchIds(names: List<MetaName>, q: String): List<Int> {
+        val t = q.trim()
+        if (t.isEmpty()) return emptyList()
+        return names.filter { it.name.contains(t, ignoreCase = true) }.map { it.id }.distinct()
+    }
+
+    /** What a search says to the server: [ids] are the numbers [matchIds] (or a person search) found. Null: nothing matches. */
+    fun searchStatement(field: String?, q: String, ids: List<Int>): KavitaStatement? {
+        val t = q.trim().ifEmpty { return null }
+        fun ofIds(f: Int) = ids.ifEmpty { null }?.let { KavitaStatement(CONTAINS, f, it.joinToString(",")) }
+        return when (field) {
+            BY_SUMMARY -> KavitaStatement(MATCHES, FIELD_SUMMARY, t)
+            BY_GENRE -> ofIds(FIELD_GENRES)
+            BY_TAG -> ofIds(FIELD_TAGS)
+            BY_WRITER -> ofIds(FIELD_WRITERS)
+            else -> KavitaStatement(MATCHES, FIELD_NAME, t)
+        }
+    }
+
+    fun noMatch(field: String?): String = when (field) {
+        BY_GENRE -> "맞는 장르가 없습니다"
+        BY_TAG -> "맞는 태그가 없습니다"
+        BY_WRITER -> "맞는 작가가 없습니다"
+        else -> "맞는 것이 없습니다"
+    }
+
+    /** The "what is asked for" of a list: the numbers of the names a series shares (134), or a collection. */
+    private fun pickStatement(p: MetaPick?): KavitaStatement? = when (p?.kind) {
+        MetaPick.Kind.COLLECTION -> KavitaStatement(EQUAL, FIELD_COLLECTIONS, p.id.toString())
+        MetaPick.Kind.WRITER -> KavitaStatement(CONTAINS, FIELD_WRITERS, p.id.toString())
+        MetaPick.Kind.PUBLISHER -> KavitaStatement(CONTAINS, FIELD_PUBLISHER, p.id.toString())
+        MetaPick.Kind.GENRE -> KavitaStatement(CONTAINS, FIELD_GENRES, p.id.toString())
+        MetaPick.Kind.TAG -> KavitaStatement(CONTAINS, FIELD_TAGS, p.id.toString())
+        else -> null
+    }
+
+    private fun widens(pick: MetaPick?, smart: KavitaFilter?, searching: Boolean): Boolean = searching && (
+        pick?.kind == MetaPick.Kind.ONDECK ||
+            pick?.kind == MetaPick.Kind.FILTER && smart != null && smart.combination != AND
+        )
+
     /**
-     * With a saved filter that is an Or, a name cannot be added to it (the statements are one flat
-     * list): the search then looks in everything.
+     * A search that cannot be added to the list chosen looks in everything: a saved filter that is
+     * an Or (its statements are one flat list) and 이어 보기 (the server takes no conditions there).
      */
-    fun widensSearch(libraryIds: String?, q: String?, smart: KavitaFilter?): Boolean =
-        MetaPick.parse(libraryIds)?.kind == MetaPick.Kind.FILTER && smart != null &&
-            smart.combination != AND && !q.isNullOrBlank()
+    fun widensSearch(scope: String?, q: String?, smart: KavitaFilter?): Boolean =
+        widens(MetaPick.parse(scope), smart, !q.isNullOrBlank())
+
+    /** An Or filter is used whole: the libraries chosen beside it are let go (the screen says so). */
+    fun letsGoLibraries(scope: String?, q: String?, smart: KavitaFilter?): Boolean =
+        MetaPick.parse(scope)?.kind == MetaPick.Kind.FILTER && smart != null && smart.combination != AND &&
+            q.isNullOrBlank() && MetaPick.libsOf(scope) != null
 
     private fun nameStatement(q: String?) =
         q?.trim()?.ifEmpty { null }?.let { KavitaStatement(MATCHES, FIELD_NAME, it) }
 
     /**
-     * [libraryIds]: "3" or "3,5" (none: every library), or a [MetaPick.param]; [q]: part of a series
-     * name; [smart]: the decoded saved filter when [libraryIds] names one.
+     * [scope]: the libraries ("3" or "3,5"; none: every library), or a [MetaPick.scope] — the choice with
+     * the libraries it lies over; [q]: part of a series name, or [search] when it was made already;
+     * [smart]: the decoded saved filter when [scope] names one.
      */
-    fun filter(libraryIds: String?, q: String?, sort: String, smart: KavitaFilter? = null): KavitaFilter {
-        val pick = MetaPick.parse(libraryIds)
-        if (pick?.kind == MetaPick.Kind.FILTER && smart != null && !widensSearch(libraryIds, q, smart)) {
+    fun filter(
+        scope: String?, q: String?, sort: String, smart: KavitaFilter? = null, search: KavitaStatement? = nameStatement(q),
+    ): KavitaFilter {
+        val pick = MetaPick.parse(scope)
+        val libs = MetaPick.libsOf(scope)?.let { KavitaStatement(CONTAINS, FIELD_LIBRARIES, it) }
+        val widened = widens(pick, smart, search != null)
+        if (pick?.kind == MetaPick.Kind.FILTER && smart != null && !widened) {
             val sorted = if (sort == SORT_OF_FILTER) smart.sortOptions else sort(sort)
-            return smart.copy(statements = smart.statements + listOfNotNull(nameStatement(q)), sortOptions = sorted)
-        }
-        val inside = when {
-            pick?.kind == MetaPick.Kind.COLLECTION -> KavitaStatement(EQUAL, FIELD_COLLECTIONS, pick.id.toString())
-            pick != null -> null    // a saved filter that is not used here: everything
-            else -> libraryIds?.ifBlank { null }?.let { KavitaStatement(CONTAINS, FIELD_LIBRARIES, it) }
+            val more = if (smart.combination == AND) listOfNotNull(libs, search) else emptyList()
+            return smart.copy(statements = smart.statements + more, sortOptions = sorted)
         }
         return KavitaFilter(
-            statements = listOfNotNull(inside, nameStatement(q)),
+            statements = listOfNotNull(pickStatement(pick), libs, search),
             sortOptions = if (sort == SORT_OF_FILTER) smart?.sortOptions ?: sort("name") else sort(sort),
+        )
+    }
+
+    /** The libraries of a [scope] as numbers. */
+    fun libraryNumbers(scope: String?): List<Int> =
+        MetaPick.libsOf(scope)?.split(',')?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()
+
+    /** 133: 이어 보기 asks one library (0: all); with several, all are asked and the series of the others dropped. */
+    fun onDeckLibrary(scope: String?): Int = libraryNumbers(scope).singleOrNull() ?: 0
+
+    fun onDeckKeep(scope: String?, items: List<KavitaSeries>): List<KavitaSeries> {
+        val libs = libraryNumbers(scope)
+        return if (libs.size > 1) items.filter { it.libraryId in libs } else items
+    }
+
+    /** The publication status in words (a missing one: none). */
+    fun status(code: Int?): String? = when (code) {
+        0 -> "연재 중"; 1 -> "휴재"; 2, 4 -> "완결"; 3 -> "중단"; else -> null
+    }
+
+    /** What a series' metadata says, for its card. */
+    fun info(m: KavitaSeriesMetadata): MetaSeriesInfo {
+        fun p(l: List<KavitaPerson>?) = l.orEmpty().mapNotNull { x -> x.name?.trim()?.ifEmpty { null }?.let { MetaName(x.id, it) } }.distinctBy { it.id to it.name }
+        fun t(l: List<KavitaTag>?) = l.orEmpty().mapNotNull { x -> x.title?.trim()?.ifEmpty { null }?.let { MetaName(x.id, it) } }.distinctBy { it.id to it.name }
+        return MetaSeriesInfo(
+            summary = m.summary?.trim()?.ifEmpty { null }, writers = p(m.writers), publishers = p(m.publishers),
+            genres = t(m.genres), tags = t(m.tags), year = m.releaseYear.takeIf { it > 0 }, status = status(m.publicationStatus),
         )
     }
 

@@ -3,11 +3,16 @@ package com.oasisreader.app.data
 import android.content.Context
 
 /**
- * One choice of the 📁 chip beyond the libraries (131): a saved filter or a collection of the
- * server. Only Kavita has them. [param] travels as the "libraryId" of a list request.
+ * One choice of the 🔖 chip beyond the libraries (133, 134): a list of the server (on deck, want to
+ * read), a saved filter, a collection, or — only for a moment, from a series' details — everything by
+ * one writer, publisher, genre or tag. Only Kavita has them. [scope] is what travels as the
+ * "libraryId" of a list request: the choice, and the libraries it is laid over.
  */
 data class MetaPick(val kind: Kind, val id: Int, val name: String) {
-    enum class Kind(val key: String) { FILTER("filter"), COLLECTION("collection") }
+    enum class Kind(val key: String, val icon: String, val temporary: Boolean = false) {
+        ONDECK("ondeck", "▶"), WANT("want", "⭐"), FILTER("filter", "🔖"), COLLECTION("collection", "🔖"),
+        WRITER("writer", "✍️", true), PUBLISHER("publisher", "🏢", true), GENRE("genre", "🏷", true), TAG("tag", "🏷", true),
+    }
 
     val param: String get() = "${kind.key}:$id"
 
@@ -15,15 +20,37 @@ data class MetaPick(val kind: Kind, val id: Int, val name: String) {
     fun stored(): String = "$param:$name"
 
     companion object {
-        /** A list request's libraryId ("filter:12", "collection:5") or a stored one; null: it is a library choice. */
+        /** The choice in a list request's libraryId ("filter:12", "want:0|1,4") or a stored one; null: only libraries. */
         fun parse(s: String?): MetaPick? {
-            val p = s?.split(':', limit = 3) ?: return null
+            val p = s?.substringBefore('|')?.split(':', limit = 3) ?: return null
             val kind = Kind.entries.firstOrNull { it.key == p[0] } ?: return null
             val id = p.getOrNull(1)?.toIntOrNull() ?: return null
             return MetaPick(kind, id, p.getOrNull(2).orEmpty())
         }
+
+        /** The libraryId of a request: [libs] ("3" or "3,5"; null: all) with the [pick] laid over them. */
+        fun scope(pick: MetaPick?, libs: String?): String? = if (pick == null) libs else pick.param + "|" + libs.orEmpty()
+
+        /** The libraries in a [scope]; null: all of them. */
+        fun libsOf(scope: String?): String? =
+            (if (scope != null && '|' in scope) scope.substringAfter('|') else if (parse(scope) == null) scope else null)
+                ?.ifBlank { null }
     }
 }
+
+/** A name with the number the server knows it by (to look for what shares it). */
+data class MetaName(val id: Int, val name: String)
+
+/** The details of a series for its card (134); empty parts are left out. */
+data class MetaSeriesInfo(
+    val summary: String? = null,
+    val writers: List<MetaName> = emptyList(),
+    val publishers: List<MetaName> = emptyList(),
+    val genres: List<MetaName> = emptyList(),
+    val tags: List<MetaName> = emptyList(),
+    val year: Int? = null,
+    val status: String? = null,
+)
 
 /**
  * Where the organized catalog (libraries → series → volumes → details) comes from. The screens ask
@@ -50,7 +77,7 @@ interface MetaSource {
     suspend fun picks(): List<MetaPick> = emptyList()
 
     /** [sort]: added_desc/asc · mtime_desc/asc · name / name_desc. */
-    suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String? = null): MetaPage<MetaSeries>
+    suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String? = null, field: String? = null): MetaPage<MetaSeries>
 
     /** Volumes found by a search, across series. */
     suspend fun books(libraryId: String?, q: String?, sort: String, page: Int, limit: Int, format: String? = null): MetaPage<MetaBook>
@@ -59,6 +86,12 @@ interface MetaSource {
     suspend fun seriesBooks(libraryId: String?, series: String, seriesId: Long? = null, format: String? = null): List<MetaBook>
 
     suspend fun book(id: Long): MetaBook
+
+    /** What a series says about itself (134); null for a source that has none. */
+    suspend fun seriesInfo(seriesId: Long): MetaSeriesInfo? = null
+
+    /** Searchable in more than the title (134)? */
+    val searchFields: Boolean get() = false
 
     fun downloadUrl(b: MetaBook): String?
 

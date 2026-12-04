@@ -39,10 +39,10 @@ data class KavitaFile(
 )
 
 @Serializable
-data class KavitaPerson(val name: String? = null)
+data class KavitaPerson(val name: String? = null, val id: Int = 0)
 
 @Serializable
-data class KavitaTag(val title: String? = null)
+data class KavitaTag(val title: String? = null, val id: Int = 0)
 
 @Serializable
 data class KavitaChapter(
@@ -87,6 +87,7 @@ data class KavitaSeriesMetadata(
     val writers: List<KavitaPerson>? = null,
     val publishers: List<KavitaPerson>? = null,
     val releaseYear: Int = 0,
+    val publicationStatus: Int? = null,     // 0 ongoing · 1 hiatus · 2 completed · 3 cancelled · 4 ended
 )
 
 /** The response header "Pagination" of a paged list. */

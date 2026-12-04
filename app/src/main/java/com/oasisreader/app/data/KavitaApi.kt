@@ -98,11 +98,20 @@ class KavitaApi(override val server: Server) : MetaSource {
     private val decodedFilters = java.util.concurrent.ConcurrentHashMap<Int, KavitaFilter>()
 
     /**
-     * The Series filters and the collections. A server without them (an older Kavita: 401 / 404)
-     * has just none; only a network failure is thrown. The first filter is decoded once as a test:
-     * when that fails, the filters are left out.
+     * What the 🔖 chip offers: 이어 보기 and Want to Read (only when they have something), the Series
+     * filters, the collections. A server without a part (an older Kavita: 401 / 404) has just none of
+     * it; only a network failure is thrown. The first filter is decoded once as a test: when that
+     * fails, the filters are left out.
      */
     override suspend fun picks(): List<MetaPick> {
+        suspend fun has(path: String, body: String?): Boolean = try {
+            val r = postSeries(path, emptyMap(), body, 1, 1)
+            (r.total ?: r.items.size) > 0
+        } catch (e: HttpException) { false }
+        val lists = listOfNotNull(
+            MetaPick(MetaPick.Kind.ONDECK, 0, "이어 보기").takeIf { has("/api/Series/on-deck", null) },
+            MetaPick(MetaPick.Kind.WANT, 0, "Want to Read").takeIf { has("/api/want-to-read/v2", wantBody) },
+        )
         val filters = try {
             get(ListSerializer(KavitaSmartFilter.serializer()), "/api/Filter").also { l ->
                 rawFilters = l; decodedFilters.clear()
@@ -112,8 +121,10 @@ class KavitaApi(override val server: Server) : MetaSource {
         val collections = try {
             KavitaMapping.collections(get(ListSerializer(KavitaCollection.serializer()), "/api/Collection"))
         } catch (e: HttpException) { emptyList() }
-        return filters + collections
+        return lists + filters + collections
     }
+
+    private val wantBody get() = Http.json.encodeToString(KavitaFilter.serializer(), KavitaMapping.filter(null, null, "name"))
 
     private suspend fun decodeFilter(id: Int): KavitaFilter {
         decodedFilters[id]?.let { return it }
@@ -131,27 +142,79 @@ class KavitaApi(override val server: Server) : MetaSource {
         return KavitaMapping.decoded(d).also { decodedFilters[id] = it }
     }
 
-    override suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String?): MetaPage<MetaSeries> {
-        val pick = MetaPick.parse(libraryId)
-        val smart = if (pick?.kind == MetaPick.Kind.FILTER) decodeFilter(pick.id) else null
-        val widened = KavitaMapping.widensSearch(libraryId, q, smart)
-        val r = seriesPage(KavitaMapping.filter(libraryId, q, sort, smart), page)
-        return if (widened) r.copy(note = "「${rawFilters.firstOrNull { it.id == pick?.id }?.name.orEmpty()}」 필터는 ‘또는’ 조건이라 모든 시리즈에서 찾았습니다") else r
+    override val searchFields get() = true
+
+    private var genreNames: List<MetaName>? = null
+    private var tagNames: List<MetaName>? = null
+
+    private suspend fun names(of: String): List<MetaName> {
+        val path = if (of == KavitaMapping.BY_GENRE) "/api/Metadata/genres" else "/api/Metadata/tags"
+        val cached = if (of == KavitaMapping.BY_GENRE) genreNames else tagNames
+        cached?.let { return it }
+        val l = get(ListSerializer(KavitaTag.serializer()), path)
+            .mapNotNull { t -> t.title?.trim()?.ifEmpty { null }?.let { MetaName(t.id, it) } }
+        if (of == KavitaMapping.BY_GENRE) genreNames = l else tagNames = l
+        return l
     }
 
-    private suspend fun seriesPage(filter: KavitaFilter, page: Int): MetaPage<MetaSeries> =
-        withContext(Dispatchers.IO) {
-            val body = Http.json.encodeToString(KavitaFilter.serializer(), filter)
-            val request = Request.Builder()
-                .url(address("/api/Series/all-v2", mapOf("PageNumber" to page, "PageSize" to PAGE)))
-                .header("Accept", "application/json")
-                .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            call(request) { r ->
-                val items = decode(ListSerializer(KavitaSeries.serializer()), r.body!!.string())
-                KavitaMapping.page(base, items, r.header("Pagination"), page, PAGE)
-            }
+    /** The numbers of what [q] names in [field]; an older server without the API: null (the title is searched). */
+    private suspend fun idsFor(field: String?, q: String): List<Int>? = try {
+        when (field) {
+            KavitaMapping.BY_GENRE, KavitaMapping.BY_TAG -> KavitaMapping.matchIds(names(field), q)
+            KavitaMapping.BY_WRITER ->
+                get(ListSerializer(KavitaPerson.serializer()), "/api/Person/search", mapOf("queryString" to q.trim())).map { it.id }.distinct()
+            else -> emptyList()
         }
+    } catch (e: HttpException) { null }
+
+    override suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String?, field: String?): MetaPage<MetaSeries> {
+        val pick = MetaPick.parse(libraryId)
+        val smart = if (pick?.kind == MetaPick.Kind.FILTER) decodeFilter(pick.id) else null
+        val text = q?.trim()?.ifEmpty { null }
+        var by = field
+        val search = if (text == null) null else {
+            val ids = idsFor(by, text)
+            if (ids == null) by = null
+            KavitaMapping.searchStatement(by, text, ids.orEmpty())
+                ?: return MetaPage(page = page, limit = PAGE, total = 0, note = KavitaMapping.noMatch(by))
+        }
+        val widened = KavitaMapping.widensSearch(libraryId, text, smart)
+        val filterName = rawFilters.firstOrNull { it.id == pick?.id }?.name.orEmpty()
+        val note = when {
+            widened && pick?.kind == MetaPick.Kind.ONDECK -> "이어 보기에서는 검색할 수 없어 모든 시리즈에서 찾았습니다"
+            widened -> "「$filterName」 필터는 ‘또는’ 조건이라 모든 시리즈에서 찾았습니다"
+            KavitaMapping.letsGoLibraries(libraryId, text, smart) -> "「$filterName」 필터는 ‘또는’ 조건이라 라이브러리 선택은 쓰지 않습니다"
+            else -> null
+        }
+        val filter = KavitaMapping.filter(libraryId, text, sort, smart, search)
+        val body = Http.json.encodeToString(KavitaFilter.serializer(), filter)
+        val r = when {
+            pick?.kind == MetaPick.Kind.ONDECK && !widened -> {
+                val items = postSeries("/api/Series/on-deck", mapOf("libraryId" to KavitaMapping.onDeckLibrary(libraryId)), null, page, PAGE, libraryId)
+                // several libraries: the server could not be asked for them together
+                if (MetaPick.libsOf(libraryId)?.contains(',') == true) items.copy(total = null) else items
+            }
+            pick?.kind == MetaPick.Kind.WANT -> postSeries("/api/want-to-read/v2", emptyMap(), body, page, PAGE)
+            else -> postSeries("/api/Series/all-v2", emptyMap(), body, page, PAGE)
+        }
+        return if (note != null) r.copy(note = note) else r
+    }
+
+    override suspend fun seriesInfo(seriesId: Long): MetaSeriesInfo? = about(seriesId)?.let(KavitaMapping::info)
+
+    private suspend fun postSeries(
+        path: String, params: Map<String, Any?>, body: String?, page: Int, size: Int, keepScope: String? = null,
+    ): MetaPage<MetaSeries> = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(address(path, params + mapOf("PageNumber" to page, "PageSize" to size)))
+            .header("Accept", "application/json")
+            .post((body ?: "").toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        call(request) { r ->
+            val items = decode(ListSerializer(KavitaSeries.serializer()), r.body!!.string())
+            KavitaMapping.page(base, if (keepScope != null) KavitaMapping.onDeckKeep(keepScope, items) else items, r.header("Pagination"), page, size)
+        }
+    }
 
     /** Kavita has no search over single volumes. */
     override suspend fun books(libraryId: String?, q: String?, sort: String, page: Int, limit: Int, format: String?) =

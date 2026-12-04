@@ -22,7 +22,7 @@ class OasisMetaSource(private val api: MetaApi) : MetaSource {
     override val filterErrorHint get() = "(여러 카테고리·형식 필터는 서버의 oasis-meta 최신 버전이 필요합니다)"
     override fun key(b: MetaBook) = api.key(b)
     override suspend fun libraries(): List<MetaLibrary> = api.libraries()
-    override suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String?): MetaPage<MetaSeries> =
+    override suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String?, field: String?): MetaPage<MetaSeries> =
         api.series(libraryId, q, sort, page, format = format)
     override suspend fun books(libraryId: String?, q: String?, sort: String, page: Int, limit: Int, format: String?): MetaPage<MetaBook> =
         api.books(libraryId, null, q, sort, page, limit, format)
