@@ -83,6 +83,8 @@ data class MetaPage<T>(
     val total: Int? = null,
     /** /series: the books in them. */
     @SerialName("total_books") val totalBooks: Int? = null,
+    /** A line the source wants shown over the list (not from oasis-meta). */
+    val note: String? = null,
 )
 
 @Serializable

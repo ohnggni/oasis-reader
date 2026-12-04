@@ -30,14 +30,60 @@ object KavitaMapping {
         return KavitaSort(field, ascending)
     }
 
-    /** [libraryIds]: "3" or "3,5" (none: every library); [q]: part of a series name. */
-    fun filter(libraryIds: String?, q: String?, sort: String) = KavitaFilter(
-        statements = listOfNotNull(
-            libraryIds?.ifBlank { null }?.let { KavitaStatement(CONTAINS, FIELD_LIBRARIES, it) },
-            q?.trim()?.ifEmpty { null }?.let { KavitaStatement(MATCHES, FIELD_NAME, it) },
-        ),
-        sortOptions = sort(sort),
+    private const val FIELD_COLLECTIONS = 7
+    private const val EQUAL = 0
+    private const val AND = 1
+
+    /** The sort name that means: as the saved filter says (until the sort chip is used). */
+    const val SORT_OF_FILTER = "filter"
+
+    /** The Series filters of GET /api/Filter (a missing entityType is an older version's: Series). */
+    fun smartFilters(list: List<KavitaSmartFilter>): List<MetaPick> =
+        list.filter { (it.entityType ?: 0) == 0 && !it.filter.isNullOrBlank() }
+            .map { MetaPick(MetaPick.Kind.FILTER, it.id, it.name?.ifBlank { null } ?: "#${it.id}") }
+
+    /** The collections with something in them (the count may be missing: kept). */
+    fun collections(list: List<KavitaCollection>): List<MetaPick> =
+        list.filter { it.itemCount != 0 }
+            .map { MetaPick(MetaPick.Kind.COLLECTION, it.id, it.title?.ifBlank { null } ?: "#${it.id}") }
+
+    /** A decoded saved filter as the body of all-v2 (no sort in it: Kavita's own, name). */
+    fun decoded(d: KavitaDecoded) = KavitaFilter(
+        statements = d.statements.orEmpty(), combination = d.combination,
+        sortOptions = d.sortOptions ?: KavitaSort(FIELD_NAME, true), limitTo = d.limitTo,
     )
+
+    /**
+     * With a saved filter that is an Or, a name cannot be added to it (the statements are one flat
+     * list): the search then looks in everything.
+     */
+    fun widensSearch(libraryIds: String?, q: String?, smart: KavitaFilter?): Boolean =
+        MetaPick.parse(libraryIds)?.kind == MetaPick.Kind.FILTER && smart != null &&
+            smart.combination != AND && !q.isNullOrBlank()
+
+    private fun nameStatement(q: String?) =
+        q?.trim()?.ifEmpty { null }?.let { KavitaStatement(MATCHES, FIELD_NAME, it) }
+
+    /**
+     * [libraryIds]: "3" or "3,5" (none: every library), or a [MetaPick.param]; [q]: part of a series
+     * name; [smart]: the decoded saved filter when [libraryIds] names one.
+     */
+    fun filter(libraryIds: String?, q: String?, sort: String, smart: KavitaFilter? = null): KavitaFilter {
+        val pick = MetaPick.parse(libraryIds)
+        if (pick?.kind == MetaPick.Kind.FILTER && smart != null && !widensSearch(libraryIds, q, smart)) {
+            val sorted = if (sort == SORT_OF_FILTER) smart.sortOptions else sort(sort)
+            return smart.copy(statements = smart.statements + listOfNotNull(nameStatement(q)), sortOptions = sorted)
+        }
+        val inside = when {
+            pick?.kind == MetaPick.Kind.COLLECTION -> KavitaStatement(EQUAL, FIELD_COLLECTIONS, pick.id.toString())
+            pick != null -> null    // a saved filter that is not used here: everything
+            else -> libraryIds?.ifBlank { null }?.let { KavitaStatement(CONTAINS, FIELD_LIBRARIES, it) }
+        }
+        return KavitaFilter(
+            statements = listOfNotNull(inside, nameStatement(q)),
+            sortOptions = if (sort == SORT_OF_FILTER) smart?.sortOptions ?: sort("name") else sort(sort),
+        )
+    }
 
     fun paging(header: String?): KavitaPaging? =
         header?.let { runCatching { Http.json.decodeFromString(KavitaPaging.serializer(), it) }.getOrNull() }

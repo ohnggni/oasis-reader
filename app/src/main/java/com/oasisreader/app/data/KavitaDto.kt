@@ -108,3 +108,24 @@ data class KavitaFilter(
     val sortOptions: KavitaSort,
     val limitTo: Int = 0,
 )
+
+// ── smart filters and collections (131) ─────────────────────────
+
+/** One of GET /api/Filter: [filter] is the encoded form; [entityType] 0 = Series (missing in older versions). */
+@Serializable
+data class KavitaSmartFilter(val id: Int, val name: String? = null, val filter: String? = null, val entityType: Int? = null)
+
+@Serializable
+data class KavitaCollection(val id: Int, val title: String? = null, val itemCount: Int? = null)
+
+@Serializable
+data class KavitaDecodeRequest(val encodedFilter: String)
+
+/** POST /api/Filter/decode: the filter as it can be sent to all-v2. */
+@Serializable
+data class KavitaDecoded(
+    val statements: List<KavitaStatement>? = null,
+    val combination: Int = 1,
+    val sortOptions: KavitaSort? = null,
+    val limitTo: Int = 0,
+)

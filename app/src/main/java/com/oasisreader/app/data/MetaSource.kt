@@ -3,6 +3,29 @@ package com.oasisreader.app.data
 import android.content.Context
 
 /**
+ * One choice of the 📁 chip beyond the libraries (131): a saved filter or a collection of the
+ * server. Only Kavita has them. [param] travels as the "libraryId" of a list request.
+ */
+data class MetaPick(val kind: Kind, val id: Int, val name: String) {
+    enum class Kind(val key: String) { FILTER("filter"), COLLECTION("collection") }
+
+    val param: String get() = "${kind.key}:$id"
+
+    /** As kept in the preferences: the name too, so the chip has it before the server answers. */
+    fun stored(): String = "$param:$name"
+
+    companion object {
+        /** A list request's libraryId ("filter:12", "collection:5") or a stored one; null: it is a library choice. */
+        fun parse(s: String?): MetaPick? {
+            val p = s?.split(':', limit = 3) ?: return null
+            val kind = Kind.entries.firstOrNull { it.key == p[0] } ?: return null
+            val id = p.getOrNull(1)?.toIntOrNull() ?: return null
+            return MetaPick(kind, id, p.getOrNull(2).orEmpty())
+        }
+    }
+}
+
+/**
  * Where the organized catalog (libraries → series → volumes → details) comes from. The screens ask
  * only this; meta.MetaSources picks the implementation for a server.
  */
@@ -22,6 +45,9 @@ interface MetaSource {
     fun key(b: MetaBook): String
 
     suspend fun libraries(): List<MetaLibrary>
+
+    /** Saved filters and collections to choose besides the libraries (131); none for most sources. */
+    suspend fun picks(): List<MetaPick> = emptyList()
 
     /** [sort]: added_desc/asc · mtime_desc/asc · name / name_desc. */
     suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String? = null): MetaPage<MetaSeries>
