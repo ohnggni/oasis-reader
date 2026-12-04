@@ -80,7 +80,7 @@ fun MetaCatalogScreen(
     // the saved filter's own sort is used until the sort chip is
     val sortTouchedState = remember { mutableStateOf(false) }
     val sortTouched by sortTouchedState
-    val libParam = pick?.param ?: libIds.takeIf { it.isNotEmpty() }?.sorted()?.joinToString(",")
+    val libParam = MetaPick.scope(pick, libIds.takeIf { it.isNotEmpty() }?.sorted()?.joinToString(","))
     // file formats (none = 전체), combined with the categories (both must match)
     val fmtKeysState = remember {
         mutableStateOf(prefs.getStringSet("formats_$serverId", null)?.filter { k -> CatalogFormats.ALL.any { it.key == k } }?.toSet() ?: emptySet())
@@ -147,7 +147,7 @@ fun MetaCatalogScreen(
     LaunchedEffect(reload) {
         val found = try { api.picks() } catch (e: Exception) { return@LaunchedEffect }
         picks = found
-        pick?.let { p ->
+        pick?.takeIf { !it.kind.temporary }?.let { p ->
             val now = found.firstOrNull { it.kind == p.kind && it.id == p.id }
             if (now == null) { pickState.value = null; prefs.edit().remove("pick_$serverId").apply() }
             else if (now != p) { pickState.value = now; prefs.edit().putString("pick_$serverId", now.stored()).apply() }

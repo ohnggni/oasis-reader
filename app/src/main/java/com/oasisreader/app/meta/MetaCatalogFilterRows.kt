@@ -56,20 +56,19 @@ internal fun MetaFilterRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // categories: several at once (none = 전체), picked in a drop-down with check boxes
-        // choosing libraries lets go of a saved filter / collection, and the other way round (131)
+        // 133: the 🔖 choice lies over the libraries; each is remembered by itself
         fun setPick(p: MetaPick?) {
             pick = p; sortTouched = false
             prefs.edit().apply { if (p == null) remove("pick_$serverId") else putString("pick_$serverId", p.stored()) }.apply()
         }
         fun setLibs(v: Set<Int>) {
-            if (pick != null) setPick(null)
             libIds = v; prefs.edit().putStringSet("libraries_$serverId", v.map { it.toString() }.toSet()).apply()
         }
         fun setFormats(v: Set<String>) { fmtKeys = v; prefs.edit().putStringSet("formats_$serverId", v).apply() }
         // saved combinations (made here or in the server settings)
         PresetChip(
             presets = presets, libs = libIds, formats = fmtKeys,
-            onPick = { p -> setPick(null); setLibs(p?.libraries?.toSet() ?: emptySet()); setFormats(p?.formats?.toSet() ?: emptySet()) },
+            onPick = { p -> setLibs(p?.libraries?.toSet() ?: emptySet()); setFormats(p?.formats?.toSet() ?: emptySet()) },
             onSaveCurrent = { savingPreset = true },
         )
         if (savingPreset) PresetDialog(
@@ -83,53 +82,34 @@ internal fun MetaFilterRow(
         val libs = libraries.orEmpty()
         Box {
             com.oasisreader.app.ui.MiniChip(
-                "🗂️ " + when (if (pick != null) -1 else libIds.size) {
-                    -1 -> pick?.name?.ifBlank { null } ?: "고른 것"
+                "🗂️ " + when (libIds.size) {
                     0 -> "전체"
                     1 -> libs.firstOrNull { it.id in libIds }?.name ?: "1개"
                     else -> "${libIds.size}개"
                 },
-                selected = pick != null || libIds.isNotEmpty(),
+                selected = libIds.isNotEmpty(),
                 onClick = { libOpen = true },
                 description = "카테고리",
             )
             com.oasisreader.app.ui.OgMenu(expanded = libOpen, onDismissRequest = { libOpen = false }) {
-                val smart = picks.filter { it.kind == MetaPick.Kind.FILTER }
-                val collections = picks.filter { it.kind == MetaPick.Kind.COLLECTION }
-                fun pickItem(p: MetaPick) = @Composable {
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(p.name) },
-                        leadingIcon = { androidx.compose.material3.Checkbox(checked = pick?.let { it.kind == p.kind && it.id == p.id } == true, onCheckedChange = null) },
-                        onClick = { setPick(p); libIds = emptySet(); prefs.edit().putStringSet("libraries_$serverId", emptySet()).apply(); libOpen = false },
-                    )
-                }
-                if (smart.isNotEmpty()) {
-                    Text("스마트 필터", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                    smart.forEach { pickItem(it)() }
-                    HorizontalDivider()
-                    Text("라이브러리", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                }
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text("전체") },
-                    leadingIcon = { androidx.compose.material3.Checkbox(checked = pick == null && libIds.isEmpty(), onCheckedChange = null) },
+                    leadingIcon = { androidx.compose.material3.Checkbox(checked = libIds.isEmpty(), onCheckedChange = null) },
                     onClick = { setLibs(emptySet()) },
                 )
                 HorizontalDivider()
                 libs.forEach { l ->
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(l.name) },
-                        leadingIcon = { androidx.compose.material3.Checkbox(checked = pick == null && l.id in libIds, onCheckedChange = null) },
+                        leadingIcon = { androidx.compose.material3.Checkbox(checked = l.id in libIds, onCheckedChange = null) },
                         onClick = { setLibs(if (l.id in libIds) libIds - l.id else libIds + l.id) },
                     )
-                }
-                if (collections.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text("컬렉션", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                    collections.forEach { pickItem(it)() }
                 }
                 androidx.compose.material3.DropdownMenuItem(text = { Text("완료", color = MaterialTheme.colorScheme.primary) }, onClick = { libOpen = false })
             }
         }
+        // 🔖 lists of the server, laid over the libraries (Kavita)
+        if (picks.isNotEmpty() || pick != null) ListChip(picks, pick) { setPick(it) }
         if (filtersFormats) FormatFilterChip(fmtKeys) { setFormats(it) }
         if (!(activeQuery.isNotBlank() && searchBooks)) {
             com.oasisreader.app.ui.SortChip(
@@ -216,6 +196,42 @@ internal fun SeriesViewChips(
                     }
                 }
             }
+        }
+    }
+}
+
+/** 🔖 목록: 이어 보기 · Want to Read · 스마트 필터 · 컬렉션 (Kavita). One at most; its name is the chip's. */
+@Composable
+internal fun ListChip(picks: List<MetaPick>, pick: MetaPick?, onPick: (MetaPick?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        com.oasisreader.app.ui.MiniChip(
+            if (pick != null) pick.kind.icon + " " + pick.name.ifBlank { "목록" } else "🔖 목록",
+            selected = pick != null, onClick = { open = true }, description = "목록",
+        )
+        OgMenu(expanded = open, onDismissRequest = { open = false }) {
+            val lists = picks.filter { it.kind == MetaPick.Kind.ONDECK || it.kind == MetaPick.Kind.WANT }
+            val filters = picks.filter { it.kind == MetaPick.Kind.FILTER }
+            val collections = picks.filter { it.kind == MetaPick.Kind.COLLECTION }
+            var any = false
+            listOf(lists, filters, collections).forEach { g ->
+                if (g.isEmpty()) return@forEach
+                if (any) HorizontalDivider()
+                any = true
+                g.forEach { p ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text((if (p.kind == MetaPick.Kind.FILTER || p.kind == MetaPick.Kind.COLLECTION) "" else p.kind.icon + " ") + p.name) },
+                        leadingIcon = { com.oasisreader.app.ui.CheckMark(pick != null && pick.kind == p.kind && pick.id == p.id) },
+                        onClick = { open = false; onPick(p) },
+                    )
+                }
+            }
+            if (any) HorizontalDivider()
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text("목록 안 씀") },
+                leadingIcon = { com.oasisreader.app.ui.CheckMark(pick == null) },
+                onClick = { open = false; onPick(null) },
+            )
         }
     }
 }
