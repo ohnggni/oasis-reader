@@ -119,6 +119,7 @@ fun MetaCatalogScreen(
     val openBookState = remember { mutableStateOf<MetaBook?>(null) }   // detail sheet over the list
     var openBook by openBookState
     var reload by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
 
     val seriesItems = remember { mutableStateListOf<MetaSeries>() }
     val bookItems = remember { mutableStateListOf<MetaBook>() }
@@ -157,12 +158,14 @@ fun MetaCatalogScreen(
     val slots = remember { PageSlots<MetaSeries>(::seriesKey) }
     val slotsVersionState = remember { mutableIntStateOf(0) }
     val slotsVersion by slotsVersionState
+    // 132: when the first page came, and a newer one that waits for the reader to come back to the top
+    val freshness = remember { ListFreshness<com.oasisreader.app.data.MetaPage<MetaSeries>>() }
 
     val loader = MetaPageLoader(
         api, libParam, fmtParam, seriesItems, bookItems,
         libIdsState, fmtKeysState, sortState, sortDescState, activeQueryState, searchBooksState,
         pageState, hasMoreState, totalState, totalBooksState, loadingState, errorState,
-        slots, slotsVersionState, sortTouchedState, noteState,
+        slots, slotsVersionState, sortTouchedState, noteState, freshness,
     )
 
     LaunchedEffect(libParam, fmtParam, sort, sortDesc, sortTouched, activeQuery, searchBooks, reload) {
@@ -170,6 +173,31 @@ fun MetaCatalogScreen(
         // screen has not been laid out, and a suspending scroll would wait for that for good
         place.rows.requestScrollToItem(0); place.tiles.requestScrollToItem(0)
         loader.loadPage(1)
+    }
+
+    // 132: the first page is asked for again (quietly) when the list is looked at again after a minute:
+    // back from a series, back to the app. Further down the list only the count changes, until the top.
+    val loaderLive by androidx.compose.runtime.rememberUpdatedState(loader)
+    fun atTop() = if (seriesList) place.rows.firstVisibleItemIndex == 0 else place.tiles.firstVisibleItemIndex == 0
+    fun jumpToTop() { place.rows.requestScrollToItem(0); place.tiles.requestScrollToItem(0) }
+    val recheck by androidx.compose.runtime.rememberUpdatedState<() -> Unit> {
+        if (openSeries == null && freshness.due(System.currentTimeMillis())) scope.launch {
+            val top = atTop()
+            val before = slots.epoch
+            if (loaderLive.refreshFirst(top) && top && slots.epoch != before) jumpToTop()
+        }
+    }
+    LaunchedEffect(openSeries) { if (openSeries == null) recheck() }
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) recheck() }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(place, seriesList) {
+        androidx.compose.runtime.snapshotFlow { atTop() }.collect { top ->
+            if (top && freshness.pending != null && loaderLive.applyPending()) jumpToTop()
+        }
     }
 
     // 121: when the list has been still for a moment, fetch the pages under the eyes that are not here yet
@@ -251,14 +279,26 @@ fun MetaCatalogScreen(
             activeQuery, searchBooksState, seriesListState, seriesTileState, api.searchesBooks,
         )
 
-        MetaResults(
+        PullRefresh(
+            refreshing = refreshing,
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    try {
+                        if (activeQuery.isNotBlank() && searchBooks) loader.loadPage(1)
+                        else if (loader.refreshFirst(atTop = true)) jumpToTop()
+                        else android.widget.Toast.makeText(context, "새로 받지 못했습니다", android.widget.Toast.LENGTH_SHORT).show()
+                    } finally { refreshing = false }
+                }
+            },
+        ) { MetaResults(
             api, error ?: libError, libIds, pick, note, libNames, activeQuery, searchBooks, seriesItems, bookItems,
             seriesList, seriesTile, loading, hasMore, page, ownedSet, progress,
             onRetry = { reload++ }, onOpdsFolders = onOpdsFolders, onOpenSettings = onOpenSettings,
             onSeries = { openSeries = it }, onBook = { openBook = it }, onAction = actions::openOrDownload,
             onMore = { scope.launch { loader.loadPage(page + 1) } }, place = place,
             slots = slots, slotsVersion = slotsVersion,
-        )
+        ) }
     }
     MetaBookOverlay(openBookState, api, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)
     }

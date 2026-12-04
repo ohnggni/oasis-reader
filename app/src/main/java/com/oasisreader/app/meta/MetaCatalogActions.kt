@@ -8,6 +8,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import android.content.Context
+import com.oasisreader.app.data.MetaPage
 import com.oasisreader.app.data.MetaPick
 import com.oasisreader.app.data.MetaSeries
 import com.oasisreader.app.data.KavitaMapping
@@ -42,6 +43,7 @@ internal class MetaPageLoader(
     totalBooksState: MutableState<Int?>, loadingState: MutableState<Boolean>, errorState: MutableState<String?>,
     private val slots: PageSlots<MetaSeries>, private val slotsVersion: MutableIntState,
     sortTouchedState: State<Boolean>, private val noteState: MutableState<String?>,
+    private val freshness: ListFreshness<MetaPage<MetaSeries>>,
 ) {
     private val sortTouched by sortTouchedState
     private val libIds by libIdsState
@@ -74,6 +76,53 @@ internal class MetaPageLoader(
         slots.failed(p, epoch); false
     }
 
+    /** The first page of a list that is made anew (also what 132 puts in place of an older one). */
+    private fun showFirst(r: MetaPage<MetaSeries>) {
+        seriesItems.clear(); slots.reset(); total = r.total; totalBooks = r.totalBooks; noteState.value = r.note
+        freshness.reset(System.currentTimeMillis())
+        if (r.total != null && r.hasMore && r.limit > 0) {
+            // 121: the size is known: every place is on the list, the pages come as they are looked at
+            slots.start(r.total, r.limit)
+            slots.put(1, slots.epoch, r.items)
+            slotsVersion.intValue++
+            hasMore = false; page = 1
+        } else {
+            slotsVersion.intValue++
+            seriesItems.addAll(r.items)
+            hasMore = r.hasMore; page = 1
+        }
+    }
+
+    /**
+     * 132: asks for the first page again without disturbing the list. At the top ([atTop]) a changed
+     * first page replaces the list; further down only the count is updated and the new page waits
+     * for [applyPending]. False: nothing came (or the list was made anew meanwhile).
+     */
+    suspend fun refreshFirst(atTop: Boolean): Boolean {
+        if (loading || (activeQuery.isNotBlank() && searchBooks)) return false
+        val epoch = slots.epoch
+        val r = try {
+            api.series(libParam, activeQuery.ifBlank { null }, sortName(), 1, format = fmtParam)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return false }
+        if (epoch != slots.epoch || loading) return false
+        val n = r.items.size
+        val old = (if (slots.active) (0 until minOf(slots.size, n)).mapNotNull { slots.get(it) } else seriesItems.take(n)).map(::seriesKey)
+        freshness.mark(System.currentTimeMillis())
+        when (freshness.judge(old, r.items.map(::seriesKey), total, r.total, atTop)) {
+            ListFreshness.Verdict.SAME -> {}
+            ListFreshness.Verdict.REPLACE -> showFirst(r)
+            ListFreshness.Verdict.DEFER -> { total = r.total; freshness.pending = r }
+        }
+        return true
+    }
+
+    /** 132: the reader is at the top again: the first page that waited goes on the list. True: it did. */
+    fun applyPending(): Boolean {
+        val r = freshness.pending ?: return false
+        showFirst(r)
+        return true
+    }
+
     suspend fun loadPage(p: Int) {
         loading = true; error = null
         try {
@@ -83,15 +132,7 @@ internal class MetaPageLoader(
                 bookItems.addAll(r.items); hasMore = r.hasMore
             } else {
                 val r = api.series(libParam, activeQuery.ifBlank { null }, sortName(), p, format = fmtParam)
-                if (p == 1) { seriesItems.clear(); slots.reset(); total = r.total; totalBooks = r.totalBooks; noteState.value = r.note }
-                if (p == 1 && r.total != null && r.hasMore && r.limit > 0) {
-                    // 121: the size is known: every place is on the list, the pages come as they are looked at
-                    slots.start(r.total, r.limit)
-                    slots.put(1, slots.epoch, r.items)
-                    slotsVersion.intValue++
-                    hasMore = false; page = 1
-                    return
-                }
+                if (p == 1) { showFirst(r); return }
                 slotsVersion.intValue++
                 // a numbered series that moved between pages (new files meanwhile) is not listed twice
                 val have = seriesItems.mapNotNullTo(HashSet()) { it.seriesId }
