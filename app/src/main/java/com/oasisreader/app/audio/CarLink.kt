@@ -24,7 +24,7 @@ import androidx.compose.ui.platform.LocalContext
  * than "not connected" counts; a missing provider (no Android Auto installed) = not connected.
  */
 object CarLink {
-    private val uri: Uri = Uri.Builder().scheme("content").authority("androidx.car.app.connection").build()
+    internal val uri: Uri = Uri.Builder().scheme("content").authority("androidx.car.app.connection").build()
     private const val COLUMN = "CarConnectionState"
 
     fun connected(context: Context): Boolean = runCatching {
@@ -45,8 +45,7 @@ fun rememberCarConnected(): Boolean {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) { on = CarLink.connected(app) }
         }
-        val uri = Uri.Builder().scheme("content").authority("androidx.car.app.connection").build()
-        runCatching { app.contentResolver.registerContentObserver(uri, true, observer) }
+        runCatching { app.contentResolver.registerContentObserver(CarLink.uri, true, observer) }
         on = CarLink.connected(app)
         onDispose { runCatching { app.contentResolver.unregisterContentObserver(observer) } }
     }

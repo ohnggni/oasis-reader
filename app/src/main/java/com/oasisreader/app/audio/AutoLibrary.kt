@@ -67,32 +67,35 @@ internal class AutoLibrary(private val context: Context, private val scope: Coro
                 .build(),
         ).build()
 
-    /** Only Android Auto gets ⏪30 ⏩30 (the phone's notification and control center stay as they were). */
+    /**
+     * Every controller may use ⏪ ⏩: the notification controller too, or Media3 leaves the buttons out of the
+     * platform session that Android Auto reads. Which buttons show is set on the session ([seekButtons]).
+     */
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-        if (!session.isAutoCompanionController(controller) && !session.isAutomotiveController(controller))
-            return super.onConnect(session, controller)
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
             .add(SessionCommand(BACK, Bundle.EMPTY)).add(SessionCommand(FORWARD, Bundle.EMPTY)).build()
-        val layout = listOf(
-            CommandButton.Builder().setDisplayName("30초 뒤로").setIconResId(R.drawable.ic_auto_back30).setSessionCommand(SessionCommand(BACK, Bundle.EMPTY)).build(),
-            CommandButton.Builder().setDisplayName("30초 앞으로").setIconResId(R.drawable.ic_auto_fwd30).setSessionCommand(SessionCommand(FORWARD, Bundle.EMPTY)).build(),
-        )
-        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-            .setAvailableSessionCommands(commands).setCustomLayout(layout).build()
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
     }
 
     override fun onCustomCommand(
         session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
     ): ListenableFuture<SessionResult> = when (customCommand.customAction) {
-        BACK -> { AudioPlayback.seekBy(-SEEK_MS); Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS)) }
-        FORWARD -> { AudioPlayback.seekBy(SEEK_MS); Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS)) }
+        BACK -> { AudioPlayback.seekBy(-BACK_MS); Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS)) }
+        FORWARD -> { AudioPlayback.seekBy(FORWARD_MS); Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS)) }
         else -> super.onCustomCommand(session, controller, customCommand, args)
     }
 
-    private companion object {
-        const val BACK = "og.back30"
-        const val FORWARD = "og.forward30"
-        const val SEEK_MS = 30_000L
+    companion object {
+        private const val BACK = "og.back30"
+        private const val FORWARD = "og.forward30"
+        private const val BACK_MS = 15_000L
+        private const val FORWARD_MS = 30_000L
+
+        /** 15초 뒤로 · 30초 앞으로, like the phone's player; on the session only while the car is connected. */
+        internal fun seekButtons(): List<CommandButton> = listOf(
+            CommandButton.Builder().setDisplayName("15초 뒤로").setIconResId(R.drawable.ic_auto_back15).setSessionCommand(SessionCommand(BACK, Bundle.EMPTY)).build(),
+            CommandButton.Builder().setDisplayName("30초 앞으로").setIconResId(R.drawable.ic_auto_fwd30).setSessionCommand(SessionCommand(FORWARD, Bundle.EMPTY)).build(),
+        )
     }
 
     override fun onGetLibraryRoot(

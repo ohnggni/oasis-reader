@@ -18,6 +18,15 @@ class AudioService : MediaLibraryService() {
     // AutoLibrary.later runs on IO (not this Main scope): Media3 blocks the main thread on its futures
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
 
+    private val carObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) { applyCarButtons() }
+    }
+
+    /** ⏪ ⏩ on the session only while a car is connected (Android Auto reads them from there). */
+    private fun applyCarButtons() {
+        session?.setCustomLayout(if (CarLink.connected(this)) AutoLibrary.seekButtons() else emptyList())
+    }
+
     override fun onCreate() {
         super.onCreate()
         // started from the app the player is there; started from Android Auto it is made here
@@ -28,6 +37,8 @@ class AudioService : MediaLibraryService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         session = MediaLibrarySession.Builder(this, GuardedPlayer(p), AutoLibrary(this, scope)).setId("og-audiobook").setSessionActivity(open).build()
+        applyCarButtons()
+        runCatching { contentResolver.registerContentObserver(CarLink.uri, true, carObserver) }
         // the player is made anew when another server's book is opened: the session follows it
         AudioPlayback.onPlayerChanged = { AudioPlayback.player?.let { np -> session?.player = GuardedPlayer(np) } }
     }
@@ -57,6 +68,7 @@ class AudioService : MediaLibraryService() {
 
     override fun onDestroy() {
         AudioPlayback.onPlayerChanged = null
+        runCatching { contentResolver.unregisterContentObserver(carObserver) }
         scope.cancel()
         session?.let { it.release() }   // the player itself belongs to AudioPlayback
         session = null
