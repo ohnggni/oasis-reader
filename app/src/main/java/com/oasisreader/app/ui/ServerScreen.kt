@@ -90,7 +90,7 @@ fun ServerScreen(serverId: String?, onDone: () -> Unit) {
         ) {
             Text(
                 if (remote) "파일 서버(WebDAV · SFTP · SMB · FTP)의 폴더를 열어 책을 서재에 담습니다. 비밀번호는 이 폰 안에서만 암호화해서 보관합니다."
-                else if (kavita) "Kavita 주소와 Auth Key(웹의 사용자 설정 → Auth Keys / OPDS)입니다. 키는 이 폰 안에서만 암호화해서 보관합니다."
+                else if (kavita) "Kavita 주소와 Auth Key(웹의 사용자 설정 → Auth Keys / OPDS)입니다. OPDS 주소를 붙여 넣으면 주소와 키로 나눠 넣습니다. 키는 이 폰 안에서만 암호화해서 보관합니다."
                 else "OPDS 주소와 로그인(Basic 인증) 계정입니다. 공개 카탈로그면 아이디·비밀번호를 비워두세요. 비밀번호는 이 폰 안에서만 암호화해서 보관합니다.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -153,7 +153,13 @@ fun ServerScreen(serverId: String?, onDone: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
-                value = url, onValueChange = { url = it; status = null },
+                value = url,
+                onValueChange = {
+                    // an OPDS address pasted whole: the address here, the key into the key field
+                    val key = if (kavita) Kavita.keyIn(it) else null
+                    if (key != null) { url = Kavita.baseAddress(it); pass = key } else url = it
+                    status = null
+                },
                 label = { Text(if (remote) "서버 주소 (시작할 폴더까지)" else if (audio) "북오아시스 주소" else if (kavita) "Kavita 주소" else "OPDS 주소") }, singleLine = true,
                 placeholder = { Text(if (remote) com.oasisreader.app.remote.Remote.example(proto) else if (kavita) "https://kavita.example.com" else "https://book.example.com/opds") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
