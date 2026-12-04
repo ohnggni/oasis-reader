@@ -77,6 +77,9 @@ fun MetaCatalogScreen(
     val pickState = remember { mutableStateOf(MetaPick.parse(prefs.getString("pick_$serverId", null))) }
     val pick by pickState
     var picks by remember { mutableStateOf<List<MetaPick>>(emptyList()) }
+    // 134: a name touched in a series' card opens the series of that name for a moment; back = that series again
+    var tempReturn by remember { mutableStateOf<Pair<MetaSeries, MetaPick?>?>(null) }
+    LaunchedEffect(pick) { if (tempReturn != null && pick?.kind?.temporary != true) tempReturn = null }
     // the saved filter's own sort is used until the sort chip is
     val sortTouchedState = remember { mutableStateOf(false) }
     val sortTouched by sortTouchedState
@@ -247,16 +250,29 @@ fun MetaCatalogScreen(
             onAction = actions::openOrDownload,
             onDownloadAll = { list -> askSeries = Triple(s.seriesName, list, null) },
             onDownloadRange = { list, range -> askSeries = Triple(s.seriesName, list, range) },
+            onFind = { p ->
+                // from another such list: the choice from before the first one stays
+                val before: MetaPick? = if (pick?.kind?.temporary == true) tempReturn?.second else pick
+                tempReturn = s to before
+                query = ""; activeQuery = ""; searchBooksState.value = false
+                sortTouchedState.value = false
+                pickState.value = p
+                openSeries = null
+            },
         )
         MetaBookOverlay(openBookState, api, ownedSet, pinnedSet, progress, libNames, actions, ::searchTag)
     }
         return
     }
 
+    // back from such a list: the series it was opened from, and the choice there was before
+    val leaveList: () -> Unit = {
+        tempReturn?.let { (s, before) -> tempReturn = null; pickState.value = before; openSeries = s } ?: onBack()
+    }
     Box(Modifier.fillMaxSize()) {
-    BackHandler(onBack = onBack)
+    BackHandler(onBack = leaveList)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        TopBar(server.name, onBack = onBack) {
+        TopBar(server.name, onBack = leaveList) {
             com.oasisreader.app.ui.HomeButton()
             if (!api.viewTabs) EmojiButton("📂", "OPDS 폴더로 보기", onOpdsFolders)
             EmojiButton("⚙️", "서버 설정", onOpenSettings)
