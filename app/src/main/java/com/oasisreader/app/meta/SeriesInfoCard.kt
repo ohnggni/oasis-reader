@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowOverflow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -64,20 +63,22 @@ internal fun SeriesInfoCard(info: MetaSeriesInfo, onFind: (MetaPick) -> Unit) {
             }
         }
         val chips = info.genres.map { MetaPick.Kind.GENRE to it } + info.tags.map { MetaPick.Kind.TAG to it }
-        if (chips.isNotEmpty()) FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            maxLines = if (allChips) Int.MAX_VALUE else 2,
-            overflow = FlowRowOverflow.expandOrCollapseIndicator(
-                expandIndicator = { OgChip(false, { allChips = true }, { Text("+${totalItemCount - shownItemCount}") }) },
-                collapseIndicator = { OgChip(false, { allChips = false }, { Text("접기") }) },
-            ),
-        ) {
-            chips.forEach { (kind, n) ->
+        // collapsed: the first few (about two lines), then "+N"; (FlowRow's own overflow count cannot be
+        // read while composing: it crashed)
+        val shown = if (allChips) chips else chips.take(COLLAPSED_CHIPS)
+        if (chips.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            shown.forEach { (kind, n) ->
                 OgChip(false, { onFind(MetaPick(kind, n.id, n.name)) }, { Text(n.name, fontSize = 12.sp) })
+            }
+            if (chips.size > COLLAPSED_CHIPS) {
+                if (allChips) OgChip(false, { allChips = false }, { Text("접기") })
+                else OgChip(false, { allChips = true }, { Text("+${chips.size - COLLAPSED_CHIPS}") })
             }
         }
     }
 }
+
+private const val COLLAPSED_CHIPS = 6
 
 @Composable
 private fun Name(n: MetaName, icon: String, onClick: () -> Unit) {
