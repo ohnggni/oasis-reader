@@ -140,7 +140,7 @@ class KavitaApi(override val server: Server) : MetaSource {
     override suspend fun findCover(context: Context, bookId: Long, name: String): String? = null
 
     override suspend fun coverBytes(url: String): ByteArray = withContext(Dispatchers.IO) {
-        call(Request.Builder().url(url).build()) { it.body!!.bytes() }
+        call(Request.Builder().url(Kavita.reveal(url, base, server.password)).build()) { it.body!!.bytes() }
     }
 
     companion object { const val PAGE = 50 }

@@ -52,6 +52,19 @@ class KavitaTest {
         assertEquals("x", Kavita.hide("x", ""))
     }
 
+    @Test fun coverAddressesCarryTheMarkAndGetTheKeyOnlyAtRequest() {
+        val c = KavitaMapping.seriesCover(base, 7)
+        assertEquals("$base/api/Image/series-cover?seriesId=7&apiKey=${Kavita.KEY_MARK}", c)
+        assertFalse(c.contains(key))
+        assertEquals("$base/api/Image/series-cover?seriesId=7&apiKey=$key", Kavita.reveal(c, base, key))
+        assertEquals("$base/api/Image/volume-cover?volumeId=2&apiKey=${Kavita.KEY_MARK}", KavitaMapping.volumeCover(base, 2))
+        assertEquals("$base/api/Image/chapter-cover?chapterId=3&apiKey=${Kavita.KEY_MARK}", KavitaMapping.chapterCover(base, 3))
+        assertEquals("$base/api/Image/library-cover?libraryId=4&apiKey=${Kavita.KEY_MARK}", KavitaMapping.libraryCover(base, 4))
+        assertEquals("$base/api/Image/collection-cover?collectionTagId=5&apiKey=${Kavita.KEY_MARK}", KavitaMapping.collectionCover(base, 5))
+        val other = "https://elsewhere.example.com/api/Image/series-cover?seriesId=7&apiKey=${Kavita.KEY_MARK}"
+        assertEquals(other, Kavita.reveal(other, base, key))
+    }
+
     @Test fun whoseAddress() {
         assertTrue(Kavita.owns(base, "$base/api/Download/chapter?chapterId=3"))
         assertTrue(Kavita.owns(base, "${Kavita.opdsRoot(base)}/series/1"))
@@ -139,9 +152,9 @@ class KavitaTest {
         val s = p.items[0]
         assertEquals(2L, s.seriesId)
         assertEquals("2026-11-01T11:00:00.500Z", s.latestMtime)
-        assertEquals("$base/api/Image/series-cover?seriesId=2", s.coverUrl)
+        assertEquals("$base/api/Image/series-cover?seriesId=2&apiKey=${Kavita.KEY_MARK}", s.coverUrl)
         assertTrue(s.bookCount < 0)
-        assertEquals("$base/api/Image/series-cover?seriesId=3", p.items[1].coverUrl)   // asked even when said to have none
+        assertEquals("$base/api/Image/series-cover?seriesId=3&apiKey=${Kavita.KEY_MARK}", p.items[1].coverUrl)   // asked even when said to have none
         assertNull(p.items[1].firstMtime)
         assertNull(p.items[1].latestMtime)
         assertFalse(KavitaMapping.page(base, items, """{"currentPage":3,"itemsPerPage":50,"totalItems":120,"totalPages":3}""", 3, 50).hasMore)
@@ -161,10 +174,10 @@ class KavitaTest {
         )
         assertEquals(
             listOf(
-                "$base/api/Image/series-cover?seriesId=2",
-                "$base/api/Image/series-cover?seriesId=3",   // said to have none (just added): asked anyway
-                "$base/api/Image/series-cover?seriesId=4",   // nothing said: asked for
-                "$base/api/Image/series-cover?seriesId=5",
+                "$base/api/Image/series-cover?seriesId=2&apiKey=${Kavita.KEY_MARK}",
+                "$base/api/Image/series-cover?seriesId=3&apiKey=${Kavita.KEY_MARK}",   // said to have none (just added): asked anyway
+                "$base/api/Image/series-cover?seriesId=4&apiKey=${Kavita.KEY_MARK}",   // nothing said: asked for
+                "$base/api/Image/series-cover?seriesId=5&apiKey=${Kavita.KEY_MARK}",
             ),
             KavitaMapping.page(base, items, null, 1, 50).items.map { it.coverUrl },
         )
@@ -185,11 +198,11 @@ class KavitaTest {
         )
         assertEquals(
             listOf(
-                "$base/api/Image/volume-cover?volumeId=5",
-                "$base/api/Image/chapter-cover?chapterId=32",
-                "$base/api/Image/series-cover?seriesId=2",
-                "$base/api/Image/chapter-cover?chapterId=41",
-                "$base/api/Image/series-cover?seriesId=2",   // a loose chapter without one
+                "$base/api/Image/volume-cover?volumeId=5&apiKey=${Kavita.KEY_MARK}",
+                "$base/api/Image/chapter-cover?chapterId=32&apiKey=${Kavita.KEY_MARK}",
+                "$base/api/Image/series-cover?seriesId=2&apiKey=${Kavita.KEY_MARK}",
+                "$base/api/Image/chapter-cover?chapterId=41&apiKey=${Kavita.KEY_MARK}",
+                "$base/api/Image/series-cover?seriesId=2&apiKey=${Kavita.KEY_MARK}",   // a loose chapter without one
             ),
             KavitaMapping.books(base, "S", 2, 1, volumes, null).map { it.coverUrl },
         )
@@ -261,7 +274,7 @@ class KavitaTest {
         assertEquals(2097152L, one.fileSize)
         assertEquals(190, one.pageCount)
         assertEquals("2026-05-01T00:00:00Z", one.fileMtime)
-        assertEquals("$base/api/Image/volume-cover?volumeId=5", one.coverUrl)     // a volume's own file
+        assertEquals("$base/api/Image/volume-cover?volumeId=5&apiKey=${Kavita.KEY_MARK}", one.coverUrl)     // a volume's own file
         assertEquals("$base/api/Download/chapter?chapterId=31", KavitaApi(server()).downloadUrl(one))
         assertEquals(listOf("액션"), one.about.categories)
         assertEquals(listOf("완결"), one.about.tags)          // from the series
@@ -274,8 +287,8 @@ class KavitaTest {
         assertEquals("2025-03-04", b[1].about.publishedDate)
         assertEquals("epub", b[1].fileFormat)
         assertEquals("시리즈 작가", b[1].author)
-        assertEquals("$base/api/Image/series-cover?seriesId=2", b[1].coverUrl)     // volume without a cover
-        assertEquals("$base/api/Image/chapter-cover?chapterId=41", b[2].coverUrl)
+        assertEquals("$base/api/Image/series-cover?seriesId=2&apiKey=${Kavita.KEY_MARK}", b[1].coverUrl)     // volume without a cover
+        assertEquals("$base/api/Image/chapter-cover?chapterId=41&apiKey=${Kavita.KEY_MARK}", b[2].coverUrl)
         assertFalse(b[3].readable)                            // two files in one chapter
     }
 

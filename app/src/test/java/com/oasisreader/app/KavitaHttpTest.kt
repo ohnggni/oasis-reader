@@ -113,6 +113,14 @@ class KavitaHttpTest {
         assertEquals(2, s.asked.size)   // asked once, tried to trade the key once, no more
     }
 
+    @Test fun coverRequestGetsTheKeyInTheAddressToo() = runBlocking {
+        val s = stub { Answer(200, "picture") }
+        val api = KavitaApi(server(s.base))
+        assertEquals("picture", String(api.coverBytes("${s.base}/api/Image/series-cover?seriesId=1&apiKey=${Kavita.KEY_MARK}")))
+        assertEquals("/api/Image/series-cover?seriesId=1&apiKey=$key", s.asked.single().path)
+        assertEquals(key, s.asked.single().headers["x-api-key"])
+    }
+
     @Test fun anotherHostNeverGetsTheKey() = runBlocking {
         val other = stub { Answer(200, "picture") }
         val s = stub { Answer(302, headers = mapOf("Location" to "http://localhost:${other.port}/x")) }

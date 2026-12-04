@@ -58,9 +58,16 @@ object KavitaMapping {
 
     fun hasCover(of: KavitaCovered): Boolean = of.hasCoverImage == true || !of.coverImage.isNullOrBlank()
 
-    fun seriesCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/series-cover?seriesId=$id"
-    fun volumeCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/volume-cover?volumeId=$id"
-    fun chapterCover(base: String, id: Long) = "${base.trimEnd('/')}/api/Image/chapter-cover?chapterId=$id"
+    // An older Kavita's ImageController knows the user only by the apiKey in the address, so every
+    // picture address carries it, as the mark; Kavita.reveal puts the key in when the picture is asked for.
+    private fun image(base: String, what: String, name: String, id: Long) =
+        "${base.trimEnd('/')}/api/Image/$what?$name=$id&apiKey=${Kavita.KEY_MARK}"
+
+    fun seriesCover(base: String, id: Long) = image(base, "series-cover", "seriesId", id)
+    fun volumeCover(base: String, id: Long) = image(base, "volume-cover", "volumeId", id)
+    fun chapterCover(base: String, id: Long) = image(base, "chapter-cover", "chapterId", id)
+    fun libraryCover(base: String, id: Int) = image(base, "library-cover", "libraryId", id.toLong())
+    fun collectionCover(base: String, id: Int) = image(base, "collection-cover", "collectionTagId", id.toLong())
 
     fun downloadPath(chapterId: Long) = "/api/Download/chapter?chapterId=$chapterId"
 
