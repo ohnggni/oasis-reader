@@ -37,14 +37,14 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun MetaFilterRow(
     app: Context, serverId: String, prefs: SharedPreferences, libraries: List<MetaLibrary>?,
-    picks: List<MetaPick>, pickState: MutableState<MetaPick?>, sortTouchedState: MutableState<Boolean>,
+    picks: List<MetaPick>, pickState: MutableState<MetaPick?>, filterSortState: MutableState<Boolean>,
     libIdsState: MutableState<Set<Int>>, fmtKeysState: MutableState<Set<String>>, presetsState: MutableState<List<CatalogPreset>>,
     savingPresetState: MutableState<Boolean>, sortState: MutableState<SeriesSort>, sortDescState: MutableState<Boolean>,
     activeQuery: String, searchBooks: Boolean, filtersFormats: Boolean,
 ) {
     var libIds by libIdsState
     var pick by pickState
-    var sortTouched by sortTouchedState
+    var filterSort by filterSortState
     var fmtKeys by fmtKeysState
     var presets by presetsState
     var savingPreset by savingPresetState
@@ -58,7 +58,7 @@ internal fun MetaFilterRow(
         // categories: several at once (none = 전체), picked in a drop-down with check boxes
         // 133: the 🔖 choice lies over the libraries; each is remembered by itself
         fun setPick(p: MetaPick?) {
-            pick = p; sortTouched = false
+            pick = p; filterSort = false
             prefs.edit().apply { if (p == null) remove("pick_$serverId") else putString("pick_$serverId", p.stored()) }.apply()
         }
         fun setLibs(v: Set<Int>) {
@@ -111,12 +111,20 @@ internal fun MetaFilterRow(
         // 🔖 lists of the server, laid over the libraries (Kavita)
         if (picks.isNotEmpty() || pick != null) ListChip(picks, pick) { setPick(it) }
         if (filtersFormats) FormatFilterChip(fmtKeys) { setFormats(it) }
-        if (!(activeQuery.isNotBlank() && searchBooks)) {
+        if (!(activeQuery.isNotBlank() && searchBooks) && pick?.kind != MetaPick.Kind.ONDECK) {
             com.oasisreader.app.ui.SortChip(
                 options = SeriesSort.entries, selected = sort, desc = sortDesc,
                 label = { it.label }, kind = { it.kind }, defaultDesc = { it.defaultDesc },
                 short = { when (it) { SeriesSort.DATE -> "올라온 날"; SeriesSort.ADDED -> "추가일"; else -> it.label } },
-                onChange = { o, d -> sort = o; sortDesc = d; sortTouched = true; prefs.edit().putString("sort", o.name).putBoolean("sort_desc", d).apply() },
+                chipText = if (filterSort) "필터 순서" else null,
+                onChange = { o, d -> sort = o; sortDesc = d; filterSort = false; prefs.edit().putString("sort", o.name).putBoolean("sort_desc", d).apply() },
+                extra = if (pick?.kind == MetaPick.Kind.FILTER) { close ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("필터 순서") },
+                        leadingIcon = { com.oasisreader.app.ui.CheckMark(filterSort) },
+                        onClick = { filterSort = true; close() },
+                    )
+                } else null,
             )
         }
     }

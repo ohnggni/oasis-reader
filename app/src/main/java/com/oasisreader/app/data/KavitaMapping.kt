@@ -37,6 +37,10 @@ object KavitaMapping {
     /** The sort name that means: as the saved filter says (until the sort chip is used). */
     const val SORT_OF_FILTER = "filter"
 
+    /** 138: the sort asked for. The chip's value ([api]) always, except 필터 순서 chosen with a saved filter. */
+    fun sortFor(kind: MetaPick.Kind?, filterSort: Boolean, api: String): String =
+        if (kind == MetaPick.Kind.FILTER && filterSort) SORT_OF_FILTER else api
+
     /** The Series filters of GET /api/Filter (a missing entityType is an older version's: Series). */
     fun smartFilters(list: List<KavitaSmartFilter>): List<MetaPick> =
         list.filter { (it.entityType ?: 0) == 0 && !it.filter.isNullOrBlank() }

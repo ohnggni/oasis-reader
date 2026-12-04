@@ -80,9 +80,9 @@ fun MetaCatalogScreen(
     // 134: a name touched in a series' card opens the series of that name for a moment; back = that series again
     var tempReturn by remember { mutableStateOf<Pair<MetaSeries, MetaPick?>?>(null) }
     LaunchedEffect(pick) { if (tempReturn != null && pick?.kind?.temporary != true) tempReturn = null }
-    // the saved filter's own sort is used until the sort chip is
-    val sortTouchedState = remember { mutableStateOf(false) }
-    val sortTouched by sortTouchedState
+    // 138: 필터 순서 chosen in the sort menu: the saved filter's own sort instead of the chip's
+    val filterSortState = remember { mutableStateOf(false) }
+    val filterSort by filterSortState
     // 134: where the search looks (Kavita): the title, the summary, genres, tags, writers; the last one is kept
     val searchFieldState = remember { mutableStateOf(prefs.getString("search_field", "title") ?: "title") }
     var searchField by searchFieldState
@@ -171,10 +171,10 @@ fun MetaCatalogScreen(
         api, libParam, fmtParam, seriesItems, bookItems,
         libIdsState, fmtKeysState, sortState, sortDescState, activeQueryState, searchBooksState,
         pageState, hasMoreState, totalState, totalBooksState, loadingState, errorState,
-        slots, slotsVersionState, sortTouchedState, searchFieldState, noteState, freshness,
+        slots, slotsVersionState, filterSortState, searchFieldState, noteState, freshness,
     )
 
-    LaunchedEffect(libParam, fmtParam, sort, sortDesc, sortTouched, activeQuery, searchBooks, reload, if (activeQuery.isNotBlank()) searchField else "") {
+    LaunchedEffect(libParam, fmtParam, sort, sortDesc, filterSort, activeQuery, searchBooks, reload, if (activeQuery.isNotBlank()) searchField else "") {
         // a new list starts at the top. Only asked for, never waited on: the one that is not on the
         // screen has not been laid out, and a suspending scroll would wait for that for good
         place.rows.requestScrollToItem(0); place.tiles.requestScrollToItem(0)
@@ -258,7 +258,7 @@ fun MetaCatalogScreen(
                 val before: MetaPick? = if (pick?.kind?.temporary == true) tempReturn?.second else pick
                 tempReturn = s to before
                 query = ""; activeQuery = ""; searchBooksState.value = false
-                sortTouchedState.value = false
+                filterSortState.value = false
                 pickState.value = p
                 openSeries = null
             },
@@ -298,7 +298,7 @@ fun MetaCatalogScreen(
             modifier = Modifier.weight(1f),
         )
         }
-        MetaFilterRow(app, serverId, prefs, libraries, picks, pickState, sortTouchedState, libIdsState, fmtKeysState, presetsState, savingPresetState, sortState, sortDescState, activeQuery, searchBooks, api.filtersFormats)
+        MetaFilterRow(app, serverId, prefs, libraries, picks, pickState, filterSortState, libIdsState, fmtKeysState, presetsState, savingPresetState, sortState, sortDescState, activeQuery, searchBooks, api.filtersFormats)
         MetaCountRow(
             prefs, loading, seriesItems.isEmpty() && !slots.active, bookItems.isEmpty(), seriesItems.size, bookItems.size, hasMore, total, totalBooks,
             activeQuery, searchBooksState, seriesListState, seriesTileState, api.searchesBooks,

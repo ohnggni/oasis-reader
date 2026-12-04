@@ -219,4 +219,14 @@ class KavitaPicksTest {
         assertEquals("a\nb", KavitaMapping.plain("a<br />b"))
         assertEquals("그냥 글", KavitaMapping.plain(" 그냥 글 "))
     }
+
+    @Test fun `sort of the chip is always used except filter order with a saved filter`() {
+        val f = KavitaMapping.SORT_OF_FILTER
+        assertEquals("name", KavitaMapping.sortFor(MetaPick.Kind.FILTER, false, "name"))
+        assertEquals(f, KavitaMapping.sortFor(MetaPick.Kind.FILTER, true, "name"))
+        assertEquals("name", KavitaMapping.sortFor(MetaPick.Kind.WANT, true, "name"))
+        assertEquals("name", KavitaMapping.sortFor(MetaPick.Kind.COLLECTION, true, "name"))
+        assertEquals("name", KavitaMapping.sortFor(MetaPick.Kind.ONDECK, true, "name"))
+        assertEquals("name", KavitaMapping.sortFor(null, true, "name"))
+    }
 }

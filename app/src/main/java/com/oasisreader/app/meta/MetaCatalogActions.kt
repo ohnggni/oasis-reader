@@ -42,10 +42,10 @@ internal class MetaPageLoader(
     pageState: MutableIntState, hasMoreState: MutableState<Boolean>, totalState: MutableState<Int?>,
     totalBooksState: MutableState<Int?>, loadingState: MutableState<Boolean>, errorState: MutableState<String?>,
     private val slots: PageSlots<MetaSeries>, private val slotsVersion: MutableIntState,
-    sortTouchedState: State<Boolean>, searchFieldState: State<String>, private val noteState: MutableState<String?>,
+    filterSortState: State<Boolean>, searchFieldState: State<String>, private val noteState: MutableState<String?>,
     private val freshness: ListFreshness<MetaPage<MetaSeries>>,
 ) {
-    private val sortTouched by sortTouchedState
+    private val filterSort by filterSortState
     private val searchField by searchFieldState
     private val field: String? get() = searchField.takeIf { api.searchFields }
     private val libIds by libIdsState
@@ -62,9 +62,8 @@ internal class MetaPageLoader(
     private var error by errorState
     val isLoading: Boolean get() = loading
 
-    /** The sort asked for: with a saved filter chosen and the sort chip not used, the filter's own. */
-    private fun sortName() =
-        if (MetaPick.parse(libParam)?.kind == MetaPick.Kind.FILTER && !sortTouched) KavitaMapping.SORT_OF_FILTER else sort.api(sortDesc)
+    /** The sort asked for: the sort chip's, or with 필터 순서 chosen the saved filter's own. */
+    private fun sortName() = KavitaMapping.sortFor(MetaPick.parse(libParam)?.kind, filterSort, sort.api(sortDesc))
 
     /** 121: page [p] of the series list into its places. False: it did not come. */
     suspend fun loadSlot(p: Int, epoch: Int): Boolean = try {

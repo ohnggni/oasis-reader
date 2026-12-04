@@ -25,7 +25,7 @@ enum class SortKind(val asc: String, val desc: String) {
 /**
  * One drop-down for sorting: the criterion on top, the direction (🔼 오름차순 / 🔽 내림차순) below.
  * Picking a criterion starts it in its usual direction ([defaultDesc]); the chip shows both,
- * with [short] (a shorter name) when the full one would widen the row.
+ * with [short] (a shorter name) when the full one would widen the row; [chipText] replaces the chip's words.
  */
 @Composable
 fun <T> SortChip(
@@ -38,11 +38,12 @@ fun <T> SortChip(
     onChange: (T, Boolean) -> Unit,
     enabled: (T) -> Boolean = { true },
     short: (T) -> String = label,
+    chipText: String? = null,
     extra: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        MiniChip("${if (desc) "🔽" else "🔼"} ${short(selected)}", onClick = { open = true }, description = "정렬: ${label(selected)}")
+        MiniChip(chipText ?: "${if (desc) "🔽" else "🔼"} ${short(selected)}", onClick = { open = true }, description = "정렬: ${label(selected)}")
         OgMenu(expanded = open, onDismissRequest = { open = false }) {
             Text("정렬 기준", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             options.forEach { o ->
