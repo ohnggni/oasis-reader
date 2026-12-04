@@ -76,6 +76,7 @@ internal fun SeriesDetail(
     onAction: (MetaBook) -> Unit,
     onDownloadAll: (List<MetaBook>) -> Unit,
     onDownloadRange: (List<MetaBook>, String) -> Unit,
+    onFind: (com.oasisreader.app.data.MetaPick) -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     // 이어 읽기 (TODO 65): the 서재 entry of each volume, by its file address
@@ -94,6 +95,13 @@ internal fun SeriesDetail(
                 .let { l -> if (api.ordersBooks) l else l.sortedWith { a, b -> ComicParser.naturalOrder.compare(a.name, b.name) } }
         } catch (e: Exception) { error = e.message; null }
     }
+    // 134: the card (Kavita); a source without it, or an error, leaves it out
+    var info by remember { mutableStateOf<com.oasisreader.app.data.MetaSeriesInfo?>(null) }
+    LaunchedEffect(series) {
+        info = try { series.seriesId?.let { api.seriesInfo(it) } }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { null }
+    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TopBar(series.seriesName, onBack = onBack) { com.oasisreader.app.ui.HomeButton() }
         if (library != null) Text(
@@ -101,6 +109,7 @@ internal fun SeriesDetail(
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
         )
+        info?.let { SeriesInfoCard(it, onFind) }
         val list = books
         val asList by listState
         val tile by tileState

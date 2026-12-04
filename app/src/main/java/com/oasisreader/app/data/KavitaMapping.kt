@@ -162,12 +162,20 @@ object KavitaMapping {
         0 -> "연재 중"; 1 -> "휴재"; 2, 4 -> "완결"; 3 -> "중단"; else -> null
     }
 
+    private val TAGS = Regex("<[^>]*>")
+    private val BREAK = Regex("(?i)<br\\s*/?>|</p>")
+
+    /** A summary Kavita keeps as html, as plain text. */
+    fun plain(html: String): String =
+        html.replace(BREAK, "\n").replace(TAGS, "").replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+            .replace(Regex("\\n{3,}"), "\n\n").trim()
+
     /** What a series' metadata says, for its card. */
     fun info(m: KavitaSeriesMetadata): MetaSeriesInfo {
         fun p(l: List<KavitaPerson>?) = l.orEmpty().mapNotNull { x -> x.name?.trim()?.ifEmpty { null }?.let { MetaName(x.id, it) } }.distinctBy { it.id to it.name }
         fun t(l: List<KavitaTag>?) = l.orEmpty().mapNotNull { x -> x.title?.trim()?.ifEmpty { null }?.let { MetaName(x.id, it) } }.distinctBy { it.id to it.name }
         return MetaSeriesInfo(
-            summary = m.summary?.trim()?.ifEmpty { null }, writers = p(m.writers), publishers = p(m.publishers),
+            summary = m.summary?.let(::plain)?.ifEmpty { null }, writers = p(m.writers), publishers = p(m.publishers),
             genres = t(m.genres), tags = t(m.tags), year = m.releaseYear.takeIf { it > 0 }, status = status(m.publicationStatus),
         )
     }

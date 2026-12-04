@@ -213,4 +213,10 @@ class KavitaPicksTest {
         val e = KavitaMapping.info(KavitaSeriesMetadata())
         assertNull(e.summary); assertNull(e.year); assertNull(e.status); assertTrue(e.writers.isEmpty())
     }
+
+    @Test fun summaryHtmlAsText() {
+        assertEquals("첫 줄\n둘째 & 셋째", KavitaMapping.plain("<p>첫 줄</p><p>둘째 &amp; 셋째</p>"))
+        assertEquals("a\nb", KavitaMapping.plain("a<br />b"))
+        assertEquals("그냥 글", KavitaMapping.plain(" 그냥 글 "))
+    }
 }
