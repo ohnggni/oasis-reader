@@ -235,3 +235,36 @@ internal fun ListChip(picks: List<MetaPick>, pick: MetaPick?, onPick: (MetaPick?
         }
     }
 }
+
+private val KAVITA_FIELDS = listOf(
+    "title" to "제목", "summary" to "줄거리", "genre" to "장르", "tag" to "태그", "writer" to "작가",
+)
+
+/** 🔍 제목 / 줄거리 / 장르 / 태그 / 작가: where the search of the series list looks (Kavita). */
+@Composable
+internal fun MetaSearchFieldChip(field: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        com.oasisreader.app.ui.MiniChip(
+            "🔍 " + (KAVITA_FIELDS.firstOrNull { it.first == field }?.second ?: "제목"),
+            onClick = { open = true }, selected = field != "title", description = "검색 대상",
+        )
+        OgMenu(expanded = open, onDismissRequest = { open = false }) {
+            KAVITA_FIELDS.forEach { (k, label) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(label + "에서 찾기") },
+                    leadingIcon = { com.oasisreader.app.ui.CheckMark(k == field) },
+                    onClick = { open = false; onPick(k) },
+                )
+            }
+        }
+    }
+}
+
+internal fun searchPlaceholder(field: String) = when (field) {
+    "summary" -> "줄거리에서 검색"
+    "genre" -> "장르 이름 검색"
+    "tag" -> "태그 이름 검색"
+    "writer" -> "작가 이름 검색"
+    else -> "시리즈 검색"
+}

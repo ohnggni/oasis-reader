@@ -42,10 +42,12 @@ internal class MetaPageLoader(
     pageState: MutableIntState, hasMoreState: MutableState<Boolean>, totalState: MutableState<Int?>,
     totalBooksState: MutableState<Int?>, loadingState: MutableState<Boolean>, errorState: MutableState<String?>,
     private val slots: PageSlots<MetaSeries>, private val slotsVersion: MutableIntState,
-    sortTouchedState: State<Boolean>, private val noteState: MutableState<String?>,
+    sortTouchedState: State<Boolean>, searchFieldState: State<String>, private val noteState: MutableState<String?>,
     private val freshness: ListFreshness<MetaPage<MetaSeries>>,
 ) {
     private val sortTouched by sortTouchedState
+    private val searchField by searchFieldState
+    private val field: String? get() = searchField.takeIf { api.searchFields }
     private val libIds by libIdsState
     private val fmtKeys by fmtKeysState
     private val sort by sortState
@@ -66,7 +68,7 @@ internal class MetaPageLoader(
 
     /** 121: page [p] of the series list into its places. False: it did not come. */
     suspend fun loadSlot(p: Int, epoch: Int): Boolean = try {
-        val r = api.series(libParam, activeQuery.ifBlank { null }, sortName(), p, format = fmtParam)
+        val r = api.series(libParam, activeQuery.ifBlank { null }, sortName(), p, format = fmtParam, field = field)
         val ok = slots.put(p, epoch, r.items)
         if (ok) slotsVersion.intValue++
         ok
@@ -102,7 +104,7 @@ internal class MetaPageLoader(
         if (loading || (activeQuery.isNotBlank() && searchBooks)) return false
         val epoch = slots.epoch
         val r = try {
-            api.series(libParam, activeQuery.ifBlank { null }, sortName(), 1, format = fmtParam)
+            api.series(libParam, activeQuery.ifBlank { null }, sortName(), 1, format = fmtParam, field = field)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return false }
         if (epoch != slots.epoch || loading) return false
         val n = r.items.size
@@ -131,7 +133,7 @@ internal class MetaPageLoader(
                 if (p == 1) { bookItems.clear(); slots.reset(); slotsVersion.intValue++; total = r.total; totalBooks = r.total; noteState.value = null }
                 bookItems.addAll(r.items); hasMore = r.hasMore
             } else {
-                val r = api.series(libParam, activeQuery.ifBlank { null }, sortName(), p, format = fmtParam)
+                val r = api.series(libParam, activeQuery.ifBlank { null }, sortName(), p, format = fmtParam, field = field)
                 if (p == 1) { showFirst(r); return }
                 slotsVersion.intValue++
                 // a numbered series that moved between pages (new files meanwhile) is not listed twice

@@ -83,6 +83,9 @@ fun MetaCatalogScreen(
     // the saved filter's own sort is used until the sort chip is
     val sortTouchedState = remember { mutableStateOf(false) }
     val sortTouched by sortTouchedState
+    // 134: where the search looks (Kavita): the title, the summary, genres, tags, writers; the last one is kept
+    val searchFieldState = remember { mutableStateOf(prefs.getString("search_field", "title") ?: "title") }
+    var searchField by searchFieldState
     val libParam = MetaPick.scope(pick, libIds.takeIf { it.isNotEmpty() }?.sorted()?.joinToString(","))
     // file formats (none = 전체), combined with the categories (both must match)
     val fmtKeysState = remember {
@@ -168,10 +171,10 @@ fun MetaCatalogScreen(
         api, libParam, fmtParam, seriesItems, bookItems,
         libIdsState, fmtKeysState, sortState, sortDescState, activeQueryState, searchBooksState,
         pageState, hasMoreState, totalState, totalBooksState, loadingState, errorState,
-        slots, slotsVersionState, sortTouchedState, noteState, freshness,
+        slots, slotsVersionState, sortTouchedState, searchFieldState, noteState, freshness,
     )
 
-    LaunchedEffect(libParam, fmtParam, sort, sortDesc, sortTouched, activeQuery, searchBooks, reload) {
+    LaunchedEffect(libParam, fmtParam, sort, sortDesc, sortTouched, activeQuery, searchBooks, reload, if (activeQuery.isNotBlank()) searchField else "") {
         // a new list starts at the top. Only asked for, never waited on: the one that is not on the
         // screen has not been laid out, and a suspending scroll would wait for that for good
         place.rows.requestScrollToItem(0); place.tiles.requestScrollToItem(0)
@@ -278,17 +281,23 @@ fun MetaCatalogScreen(
             EmojiButton("⚙️", "서버 설정", onOpenSettings)
         }
         if (api.viewTabs) com.oasisreader.app.ui.CatalogViewSwitch(organized = true, onOrganized = {}, onFolders = onOpdsFolders)
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+        if (api.searchFields) MetaSearchFieldChip(searchField) { searchField = it; prefs.edit().putString("search_field", it).apply() }
         com.oasisreader.app.ui.CompactSearchField(
             value = query,
             onValueChange = { query = it; if (it.isBlank()) activeQuery = "" },
-            placeholder = if (api.searchesBooks) "시리즈·제목·저자 검색" else "시리즈 검색",
+            placeholder = if (api.searchesBooks) "시리즈·제목·저자 검색" else if (api.searchFields) searchPlaceholder(searchField) else "시리즈 검색",
             onSearch = {
                 activeQuery = query.trim()
                 // results take the screen: put the keyboard away
                 keyboard?.hide(); focus.clearFocus()
             },
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            modifier = Modifier.weight(1f),
         )
+        }
         MetaFilterRow(app, serverId, prefs, libraries, picks, pickState, sortTouchedState, libIdsState, fmtKeysState, presetsState, savingPresetState, sortState, sortDescState, activeQuery, searchBooks, api.filtersFormats)
         MetaCountRow(
             prefs, loading, seriesItems.isEmpty() && !slots.active, bookItems.isEmpty(), seriesItems.size, bookItems.size, hasMore, total, totalBooks,

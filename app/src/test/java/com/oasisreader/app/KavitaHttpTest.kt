@@ -121,6 +121,51 @@ class KavitaHttpTest {
         assertEquals(key, s.asked.single().headers["x-api-key"])
     }
 
+    private val seriesAnswer = Answer(200, """[{"id":2,"name":"a","libraryId":1}]""", mapOf("Pagination" to """{"currentPage":1,"itemsPerPage":50,"totalItems":1,"totalPages":1}"""))
+
+    @Test fun genreSearchAsksTheNamesFirstThenContains() = runBlocking {
+        val s = stub { q ->
+            if (q.path.startsWith("/api/Metadata/genres")) Answer(200, """[{"id":1,"title":"Fantasy"},{"id":2,"title":"Dark Fantasy"},{"id":3,"title":"Romance"}]""")
+            else seriesAnswer
+        }
+        val api = KavitaApi(server(s.base))
+        assertEquals(1, api.series("want:0|3", "fantasy", "name", 1, field = "genre").items.size)
+        assertTrue(s.asked.last().path.startsWith("/api/want-to-read/v2"))
+        assertTrue(s.asked.last().body.contains(""""comparison":5,"field":18,"value":"1,2""""))
+        assertTrue(s.asked.last().body.contains(""""field":19,"value":"3""""))
+        api.series(null, "romance", "name", 1, field = "genre")
+        assertEquals(1, s.asked.count { it.path.startsWith("/api/Metadata/genres") })   // the names are kept
+    }
+
+    @Test fun aNameThatMatchesNothingGivesNoRequestForTheList() = runBlocking {
+        val s = stub { q -> if (q.path.startsWith("/api/Person/search")) Answer(200, "[]") else seriesAnswer }
+        val p = KavitaApi(server(s.base)).series(null, "없는사람", "name", 1, field = "writer")
+        assertTrue(p.items.isEmpty()); assertEquals(0, p.total); assertTrue(p.note!!.contains("작가"))
+        assertEquals(1, s.asked.size)
+    }
+
+    @Test fun olderServerWithoutTheNameListSearchesTheTitle() = runBlocking {
+        val s = stub { q -> if (q.path.startsWith("/api/Metadata/")) Answer(404) else seriesAnswer }
+        KavitaApi(server(s.base)).series(null, "abc", "name", 1, field = "tag")
+        assertTrue(s.asked.last().body.contains(""""comparison":7,"field":1,"value":"abc""""))
+    }
+
+    @Test fun onDeckAsksItsOwnAddressAndHidesWhenEmpty() = runBlocking {
+        val s = stub { q ->
+            when {
+                q.path.startsWith("/api/Series/on-deck") -> seriesAnswer
+                q.path.startsWith("/api/want-to-read/v2") -> Answer(200, "[]", mapOf("Pagination" to """{"currentPage":1,"itemsPerPage":1,"totalItems":0,"totalPages":0}"""))
+                q.path.startsWith("/api/Filter") || q.path.startsWith("/api/Collection") -> Answer(404)
+                else -> Answer(404)
+            }
+        }
+        val api = KavitaApi(server(s.base))
+        assertEquals(listOf("ondeck"), api.picks().map { it.kind.key })   // want to read is empty, the rest is not there
+        val p = api.series("ondeck:0|3", null, "name", 1)
+        assertEquals(1, p.items.size)
+        assertTrue(s.asked.last().path.startsWith("/api/Series/on-deck?libraryId=3&PageNumber=1&PageSize=50"))
+    }
+
     @Test fun anotherHostNeverGetsTheKey() = runBlocking {
         val other = stub { Answer(200, "picture") }
         val s = stub { Answer(302, headers = mapOf("Location" to "http://localhost:${other.port}/x")) }
