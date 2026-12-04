@@ -8,7 +8,9 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import android.content.Context
+import com.oasisreader.app.data.MetaPick
 import com.oasisreader.app.data.MetaSeries
+import com.oasisreader.app.data.KavitaMapping
 import com.oasisreader.app.data.MetaBook
 import com.oasisreader.app.data.MetaSource
 import com.oasisreader.app.ui.EmojiText
@@ -39,7 +41,9 @@ internal class MetaPageLoader(
     pageState: MutableIntState, hasMoreState: MutableState<Boolean>, totalState: MutableState<Int?>,
     totalBooksState: MutableState<Int?>, loadingState: MutableState<Boolean>, errorState: MutableState<String?>,
     private val slots: PageSlots<MetaSeries>, private val slotsVersion: MutableIntState,
+    sortTouchedState: State<Boolean>, private val noteState: MutableState<String?>,
 ) {
+    private val sortTouched by sortTouchedState
     private val libIds by libIdsState
     private val fmtKeys by fmtKeysState
     private val sort by sortState
@@ -54,9 +58,13 @@ internal class MetaPageLoader(
     private var error by errorState
     val isLoading: Boolean get() = loading
 
+    /** The sort asked for: with a saved filter chosen and the sort chip not used, the filter's own. */
+    private fun sortName() =
+        if (MetaPick.parse(libParam)?.kind == MetaPick.Kind.FILTER && !sortTouched) KavitaMapping.SORT_OF_FILTER else sort.api(sortDesc)
+
     /** 121: page [p] of the series list into its places. False: it did not come. */
     suspend fun loadSlot(p: Int, epoch: Int): Boolean = try {
-        val r = api.series(libParam, activeQuery.ifBlank { null }, sort.api(sortDesc), p, format = fmtParam)
+        val r = api.series(libParam, activeQuery.ifBlank { null }, sortName(), p, format = fmtParam)
         val ok = slots.put(p, epoch, r.items)
         if (ok) slotsVersion.intValue++
         ok
@@ -71,11 +79,11 @@ internal class MetaPageLoader(
         try {
             if (activeQuery.isNotBlank() && searchBooks) {
                 val r = api.books(libParam, activeQuery, "mtime_desc", p, limit = 100, format = fmtParam)
-                if (p == 1) { bookItems.clear(); slots.reset(); slotsVersion.intValue++; total = r.total; totalBooks = r.total }
+                if (p == 1) { bookItems.clear(); slots.reset(); slotsVersion.intValue++; total = r.total; totalBooks = r.total; noteState.value = null }
                 bookItems.addAll(r.items); hasMore = r.hasMore
             } else {
-                val r = api.series(libParam, activeQuery.ifBlank { null }, sort.api(sortDesc), p, format = fmtParam)
-                if (p == 1) { seriesItems.clear(); slots.reset(); total = r.total; totalBooks = r.totalBooks }
+                val r = api.series(libParam, activeQuery.ifBlank { null }, sortName(), p, format = fmtParam)
+                if (p == 1) { seriesItems.clear(); slots.reset(); total = r.total; totalBooks = r.totalBooks; noteState.value = r.note }
                 if (p == 1 && r.total != null && r.hasMore && r.limit > 0) {
                     // 121: the size is known: every place is on the list, the pages come as they are looked at
                     slots.start(r.total, r.limit)

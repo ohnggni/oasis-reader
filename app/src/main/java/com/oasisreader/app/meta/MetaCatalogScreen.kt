@@ -3,6 +3,7 @@ package com.oasisreader.app.meta
 import com.oasisreader.app.data.BookStore
 import android.content.Context
 import com.oasisreader.app.data.MetaLibrary
+import com.oasisreader.app.data.MetaPick
 import com.oasisreader.app.data.MetaSeries
 import com.oasisreader.app.data.MetaBook
 import androidx.activity.compose.BackHandler
@@ -72,7 +73,14 @@ fun MetaCatalogScreen(
         )
     }
     var libIds by libIdsState
-    val libParam = libIds.takeIf { it.isNotEmpty() }?.sorted()?.joinToString(",")
+    // 131: a saved filter or collection (Kavita) instead of libraries; one at most
+    val pickState = remember { mutableStateOf(MetaPick.parse(prefs.getString("pick_$serverId", null))) }
+    val pick by pickState
+    var picks by remember { mutableStateOf<List<MetaPick>>(emptyList()) }
+    // the saved filter's own sort is used until the sort chip is
+    val sortTouchedState = remember { mutableStateOf(false) }
+    val sortTouched by sortTouchedState
+    val libParam = pick?.param ?: libIds.takeIf { it.isNotEmpty() }?.sorted()?.joinToString(",")
     // file formats (none = 전체), combined with the categories (both must match)
     val fmtKeysState = remember {
         mutableStateOf(prefs.getStringSet("formats_$serverId", null)?.filter { k -> CatalogFormats.ALL.any { it.key == k } }?.toSet() ?: emptySet())
@@ -126,10 +134,23 @@ fun MetaCatalogScreen(
     val loading by loadingState
     val errorState = remember { mutableStateOf<String?>(null) }
     val error by errorState
+    val noteState = remember { mutableStateOf<String?>(null) }
+    val note by noteState
 
     LaunchedEffect(reload) {
         libError = null
         libraries = try { api.libraries() } catch (e: Exception) { libError = e.message; null }
+    }
+
+    // 131: saved filters and collections; a saved choice that is gone from the server falls back to 전체
+    LaunchedEffect(reload) {
+        val found = try { api.picks() } catch (e: Exception) { return@LaunchedEffect }
+        picks = found
+        pick?.let { p ->
+            val now = found.firstOrNull { it.kind == p.kind && it.id == p.id }
+            if (now == null) { pickState.value = null; prefs.edit().remove("pick_$serverId").apply() }
+            else if (now != p) { pickState.value = now; prefs.edit().putString("pick_$serverId", now.stored()).apply() }
+        }
     }
 
     // 121: with a known size every place is on the list; the pages come as they are looked at
@@ -141,10 +162,10 @@ fun MetaCatalogScreen(
         api, libParam, fmtParam, seriesItems, bookItems,
         libIdsState, fmtKeysState, sortState, sortDescState, activeQueryState, searchBooksState,
         pageState, hasMoreState, totalState, totalBooksState, loadingState, errorState,
-        slots, slotsVersionState,
+        slots, slotsVersionState, sortTouchedState, noteState,
     )
 
-    LaunchedEffect(libParam, fmtParam, sort, sortDesc, activeQuery, searchBooks, reload) {
+    LaunchedEffect(libParam, fmtParam, sort, sortDesc, sortTouched, activeQuery, searchBooks, reload) {
         // a new list starts at the top. Only asked for, never waited on: the one that is not on the
         // screen has not been laid out, and a suspending scroll would wait for that for good
         place.rows.requestScrollToItem(0); place.tiles.requestScrollToItem(0)
@@ -224,14 +245,14 @@ fun MetaCatalogScreen(
             },
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
         )
-        MetaFilterRow(app, serverId, prefs, libraries, libIdsState, fmtKeysState, presetsState, savingPresetState, sortState, sortDescState, activeQuery, searchBooks, api.filtersFormats)
+        MetaFilterRow(app, serverId, prefs, libraries, picks, pickState, sortTouchedState, libIdsState, fmtKeysState, presetsState, savingPresetState, sortState, sortDescState, activeQuery, searchBooks, api.filtersFormats)
         MetaCountRow(
             prefs, loading, seriesItems.isEmpty() && !slots.active, bookItems.isEmpty(), seriesItems.size, bookItems.size, hasMore, total, totalBooks,
             activeQuery, searchBooksState, seriesListState, seriesTileState, api.searchesBooks,
         )
 
         MetaResults(
-            api, error ?: libError, libIds, libNames, activeQuery, searchBooks, seriesItems, bookItems,
+            api, error ?: libError, libIds, pick, note, libNames, activeQuery, searchBooks, seriesItems, bookItems,
             seriesList, seriesTile, loading, hasMore, page, ownedSet, progress,
             onRetry = { reload++ }, onOpdsFolders = onOpdsFolders, onOpenSettings = onOpenSettings,
             onSeries = { openSeries = it }, onBook = { openBook = it }, onAction = actions::openOrDownload,

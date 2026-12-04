@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 /** What was found: the error, or the books, the series list or the series tiles. */
 @Composable
 internal fun MetaResults(
-    api: MetaSource, err: String?, libIds: Set<Int>, libNames: Map<Int, String>, activeQuery: String, searchBooks: Boolean,
+    api: MetaSource, err: String?, libIds: Set<Int>, pick: com.oasisreader.app.data.MetaPick?, note: String?, libNames: Map<Int, String>, activeQuery: String, searchBooks: Boolean,
     seriesItems: List<MetaSeries>, bookItems: List<MetaBook>, seriesList: Boolean, seriesTile: Int, loading: Boolean, hasMore: Boolean,
     page: Int, ownedSet: Set<String>, progress: Map<String, Float>,
     onRetry: () -> Unit, onOpdsFolders: () -> Unit, onOpenSettings: () -> Unit,
@@ -65,7 +65,9 @@ internal fun MetaResults(
     // where the search looked: the chosen categories, or all of them (same-named books, e.g. a novel
     // and a comic, are told apart by the 📁 line; narrowing to one category finds only that one)
     if (activeQuery.isNotBlank()) Text(
-        if (libIds.isEmpty()) "📁 모든 카테고리에서 찾았습니다 · 카테고리 칩으로 좁힐 수 있습니다"
+        if (note != null) "📁 $note"
+        else if (pick != null) "📁 「${pick.name}」 안에서 찾았습니다"
+        else if (libIds.isEmpty()) "📁 모든 카테고리에서 찾았습니다 · 카테고리 칩으로 좁힐 수 있습니다"
         else "📁 " + libIds.mapNotNull { libNames[it] }.joinToString(", ").ifBlank { "고른 카테고리" } + " 안에서 찾았습니다",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2, modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
