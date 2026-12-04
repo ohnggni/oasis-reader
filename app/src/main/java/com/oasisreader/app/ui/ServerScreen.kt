@@ -205,8 +205,8 @@ fun ServerScreen(serverId: String?, onDone: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp),
             )
-            // presets of the organized catalog: for a saved server with a meta API
-            if (initial.id.isNotEmpty() && !remote && !initial.isRemote && (initial.isAudiobook || (!audio && initial.metaUrl.isNotBlank()))) {
+            // presets of the organized catalog: for a saved server with a meta API, and Kavita
+            if (initial.id.isNotEmpty() && !remote && !initial.isRemote && (initial.isAudiobook || initial.isKavita || (!audio && initial.metaUrl.isNotBlank()))) {
                 Spacer(Modifier.height(20.dp))
                 com.oasisreader.app.meta.PresetSettings(initial, audio = initial.isAudiobook)
             }

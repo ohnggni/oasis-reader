@@ -158,6 +158,7 @@ fun PresetDialog(
     libraries: List<MetaLibrary>?,       // null: only the name is edited
     onSave: (CatalogPreset) -> Unit,
     withFormats: Boolean = true,         // audiobooks: categories only
+    categoryLabel: String = "카테고리",   // Kavita: 라이브러리
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -174,7 +175,7 @@ fun PresetDialog(
                     label = { Text("이름 (예: 만화)") }, modifier = Modifier.fillMaxWidth(),
                 )
                 if (libraries != null) {
-                    Text("카테고리 (안 고르면 전체)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    Text("$categoryLabel (안 고르면 전체)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                     libraries.forEach { l -> CheckRow(l.name, l.id in libs) { libs = if (l.id in libs) libs - l.id else libs + l.id } }
                     if (withFormats) Text("형식 (안 고르면 전체)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                     if (withFormats) CatalogFormats.ALL.forEach { f -> CheckRow(f.label, f.key in fmts) { fmts = if (f.key in fmts) fmts - f.key else fmts + f.key } }
@@ -225,16 +226,18 @@ fun PresetSettings(server: Server, audio: Boolean = false) {
                     val id = (obj["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: return@mapNotNull null
                     MetaLibrary(id, (obj["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "#$id")
                 }
-            } else MetaApi(server).libraries()
+            } else MetaSources.of(server).libraries()
         } catch (e: Exception) { libError = e.message; null }
     }
     fun store(list: List<CatalogPreset>) { presets = list; CatalogPresets.save(context, server.id, list) }
+    val kavita = !audio && server.isKavita
     val names = libraries.orEmpty().associate { it.id to it.name }
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("보기 프리셋", style = MaterialTheme.typography.titleSmall)
         Text(
             if (audio) "오디오북 목록에서 카테고리 조합을 한 번에 고릅니다. 예: 소설 = 소설 관련 카테고리들"
+            else if (kavita) "📚 시리즈별에서 라이브러리 조합을 한 번에 고릅니다"
             else "정리된 카탈로그(시리즈별 보기)에서 카테고리와 파일 형식의 조합을 한 번에 고릅니다. 예: 만화 = 만화 카테고리들 + CBZ·ZIP",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -262,7 +265,8 @@ fun PresetSettings(server: Server, audio: Boolean = false) {
             libraries = libraries.orEmpty(),
             onSave = { p -> store(if (i in presets.indices) presets.toMutableList().also { it[i] = p } else presets + p); editing = null },
             onDelete = if (i in presets.indices) ({ store(presets.filterIndexed { k, _ -> k != i }); editing = null }) else null,
-            withFormats = !audio,
+            withFormats = !audio && MetaSources.of(server).filtersFormats,
+            categoryLabel = if (kavita) "라이브러리" else "카테고리",
             onDismiss = { editing = null },
         )
     }
