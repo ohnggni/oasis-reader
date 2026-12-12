@@ -20,22 +20,30 @@ import androidx.compose.runtime.rememberUpdatedState
  */
 object PageKeys {
     private var handler: ((dir: Int, horizontal: Boolean) -> Unit)? = null
+    private var volumeOk: () -> Boolean = { true }
     private var owner: Any? = null
 
-    fun register(key: Any, h: (Int, Boolean) -> Unit) { owner = key; handler = h }
-    fun unregister(key: Any) { if (owner === key) { owner = null; handler = null } }
+    fun register(key: Any, volumeOk: () -> Boolean, h: (Int, Boolean) -> Unit) {
+        owner = key; handler = h; this.volumeOk = volumeOk
+    }
+    fun unregister(key: Any) { if (owner === key) { owner = null; handler = null; volumeOk = { true } } }
 
     private fun prefs(c: Context) = c.getSharedPreferences("app", Context.MODE_PRIVATE)
     fun volumeKeys(c: Context): Boolean = prefs(c).getBoolean("volumeKeys", false)
     fun setVolumeKeys(c: Context, on: Boolean) = prefs(c).edit().putBoolean("volumeKeys", on).apply()
 
     /** +1 / -1 for a page key, 0 otherwise. */
-    fun direction(e: KeyEvent, volume: Boolean): Int = when (e.keyCode) {
+    fun direction(e: KeyEvent, volume: Boolean): Int = direction(e.keyCode, e.isShiftPressed, volume)
+
+    /** The volume keys turn pages only when the setting is on and the screen allows it right now. */
+    fun usesVolume(setting: Boolean, volumeOk: Boolean): Boolean = setting && volumeOk
+
+    fun direction(keyCode: Int, shift: Boolean, volume: Boolean): Int = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN,
         KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_NAVIGATE_NEXT -> 1
         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP,
         KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_NAVIGATE_PREVIOUS -> -1
-        KeyEvent.KEYCODE_SPACE -> if (e.isShiftPressed) -1 else 1
+        KeyEvent.KEYCODE_SPACE -> if (shift) -1 else 1
         KeyEvent.KEYCODE_VOLUME_DOWN -> if (volume) 1 else 0
         KeyEvent.KEYCODE_VOLUME_UP -> if (volume) -1 else 0
         else -> 0
@@ -44,7 +52,7 @@ object PageKeys {
     /** From Activity.dispatchKeyEvent: true when the key was used (down and up are both swallowed). */
     fun dispatch(c: Context, e: KeyEvent): Boolean {
         val h = handler ?: return false
-        val dir = direction(e, volumeKeys(c))
+        val dir = direction(e, usesVolume(volumeKeys(c), volumeOk()))
         if (dir == 0) return false
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
             val horizontal = e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
@@ -56,11 +64,16 @@ object PageKeys {
 
 /** While this is on screen, page keys call [onTurn] (+1 next / -1 previous; horizontal = a ←/→ arrow). */
 @Composable
-fun PageTurnKeys(enabled: Boolean = true, onTurn: (dir: Int, horizontal: Boolean) -> Unit) {
+fun PageTurnKeys(
+    enabled: Boolean = true,
+    volumeOk: () -> Boolean = { true },
+    onTurn: (dir: Int, horizontal: Boolean) -> Unit,
+) {
     val latest = rememberUpdatedState(onTurn)
+    val latestVolumeOk = rememberUpdatedState(volumeOk)
     DisposableEffect(enabled) {
         val key = Any()
-        if (enabled) PageKeys.register(key) { d, h -> latest.value(d, h) }
+        if (enabled) PageKeys.register(key, { latestVolumeOk.value() }) { d, h -> latest.value(d, h) }
         onDispose { PageKeys.unregister(key) }
     }
 }

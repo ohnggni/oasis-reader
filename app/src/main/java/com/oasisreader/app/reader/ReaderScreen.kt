@@ -516,7 +516,7 @@ private fun ReaderBody(
 
     // page-turner remotes / keyboards: the same turn as a tap on the page edge
     // …but not while a question can be typed: the keys belong to the text field then
-    com.oasisreader.app.ui.PageTurnKeys(enabled = state is LoadState.Ready && ai.card?.kind != ReaderAi.Kind.ASK) { dir, _ ->
+    com.oasisreader.app.ui.PageTurnKeys(enabled = state is LoadState.Ready && ai.card?.kind != ReaderAi.Kind.ASK, volumeOk = { !readAloud.playing }) { dir, _ ->
         lastActive = System.currentTimeMillis()
         // with a settings panel open, the first press only closes it
         if (panel != Panel.NONE) { panel = Panel.NONE; return@PageTurnKeys }
