@@ -37,6 +37,8 @@ class AudioService : MediaLibraryService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         session = MediaLibrarySession.Builder(this, GuardedPlayer(p), AutoLibrary(this, scope)).setId("og-audiobook").setSessionActivity(open).build()
+            // the app only startService()s this: without addSession there is no notification (nor foreground)
+            .also { addSession(it) }
         applyCarButtons()
         runCatching { contentResolver.registerContentObserver(CarLink.uri, true, carObserver) }
         // the player is made anew when another server's book is opened: the session follows it
