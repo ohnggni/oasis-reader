@@ -636,6 +636,7 @@ private fun ReaderBody(
                         onCover = { on -> pageCovered = on },
                         onCopy = { t -> copyToClipboard(context, t) },
                         onTrMissing = { json -> trans.leftOver(curIndex, json) { reloadHere() } },
+                        onAway = { code -> al.onAway(code) },
                         onDrag = { phase, x, y, extra ->
                             pt.drag(phase, x, y, extra, webView, densityF, { fwd, ty, then -> captureTurn(fwd, ty, interactive = true, then) }, ::commitTurn)
                             lastActive = System.currentTimeMillis()
@@ -824,6 +825,12 @@ private fun ReaderBody(
                 cover = remember(bookId) { store.coverFile(bookId) },
                 // 82: the bottom-left edge, clear of the page number in the middle
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = if (showBars) 70.dp else 10.dp),
+            )
+
+            // 142: the view was moved away from the sentence being read: 여기부터 (3 s gauge) · ↩ 읽던 곳
+            if (al.active && state is LoadState.Ready) AloudAwayButtons(
+                al = al, fill = barColor, hold = panel != Panel.NONE || ai.card != null || al.voiceOpen,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (showBars) 112.dp else 52.dp),
             )
 
             // with the top bar: a bottom bar whose thin slider spans the whole book

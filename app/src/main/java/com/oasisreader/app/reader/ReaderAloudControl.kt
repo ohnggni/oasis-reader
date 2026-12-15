@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.oasisreader.app.data.BookStore
@@ -58,6 +59,13 @@ internal class ReaderAloud(private val app: Context, private val bookId: String)
     val bg = AloudBackground()
     lateinit var host: AloudHost
 
+    // 142: the view was moved away from the sentence being read — 0 none · 1 the buttons · 2 the buttons held (a selection or a note is open)
+    var away by mutableIntStateOf(0)
+    /** …and, for a few seconds after 여기부터, where the voice was: ↩ 읽던 곳 goes back there (text, place in the chapter). */
+    var backMatch by mutableStateOf<Pair<String, Float>?>(null)
+    /** The chapter's sentences as the page gave them (what [backMatch] is taken from). */
+    private var items: List<String> = emptyList()
+
     private fun inFront() = host.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     val player = object : ReadAloudService.Player {
@@ -74,6 +82,7 @@ internal class ReaderAloud(private val app: Context, private val bookId: String)
         readAloud.markAloud(false)
         bg.chapter = -1
         turn.title = null; turn.cue = false
+        away = 0; backMatch = null
         readAloud.stop()
         ReadAloudService.hide(app)
         host.webView()?.evaluateJavascript("window.Reader && Reader.ttsClear && Reader.ttsClear()", null)
@@ -90,7 +99,8 @@ internal class ReaderAloud(private val app: Context, private val bookId: String)
                 stop()
                 Toast.makeText(host.context, "이 화면에서는 소리 내 읽기를 할 수 없습니다.", Toast.LENGTH_SHORT).show()
             } else if (active) {
-                readAloud.play(List(arr.length()) { arr.getString(it) }, o.optInt("start", 0), intro = turn.title, cue = turn.cue)
+                items = List(arr.length()) { arr.getString(it) }
+                readAloud.play(items, o.optInt("start", 0), intro = turn.title, cue = turn.cue)
                 turn.title = null; turn.cue = false
             }
         }
@@ -130,6 +140,7 @@ internal class ReaderAloud(private val app: Context, private val bookId: String)
             }
         }
         readAloud.onFinished = {
+            away = 0; backMatch = null
             val pp = host.pkg()
             val from = if (bg.chapter >= 0) bg.chapter else host.curIndex()
             when {
@@ -158,9 +169,38 @@ internal class ReaderAloud(private val app: Context, private val bookId: String)
         }
     }
 
+    /** 142: told by the page. A new view of the buttons drops the old way back. */
+    fun onAway(code: Int) {
+        if (!active) return
+        if (code != 0) backMatch = null
+        away = code
+    }
+
+    /** 142 ◔ 여기부터 (the gauge ran out, or a tap): read from the first sentence on the view; the place the voice was is kept for ↩. */
+    fun confirmAway() {
+        if (!active || away == 0) return
+        away = 0
+        backMatch = AloudAway.matchOf(items, readAloud.sentence)
+        fromHere()
+    }
+
+    /** 142 ↩ 읽던 곳: before 여기부터 the page goes back to the sentence; after it the reading goes back there. */
+    fun goBack() {
+        if (!active) return
+        val m = backMatch
+        if (away != 0) {
+            away = 0
+            host.webView()?.evaluateJavascript("window.Reader && Reader.ttsReturn && Reader.ttsReturn()", null)
+        } else if (m != null) {
+            backMatch = null
+            fromHere(m)
+        }
+    }
+
     /** Back in front after reading on with the screen off: open the page where the voice is. */
     fun onStart() {
         if (active && bg.chapter >= 0) {
+            away = 0; backMatch = null
             val n = bg.items.size
             val f = if (n > 0) (readAloud.sentence.toFloat() / n).coerceIn(0f, 1f) else 0f
             host.goChapter(bg.chapter, f)
@@ -169,6 +209,7 @@ internal class ReaderAloud(private val app: Context, private val bookId: String)
 
     /** A chapter opened while reading aloud: go on there (at the voice's sentence after reading from a file). [request] starts it when 🔊 asked for it at opening. */
     fun onReady(request: () -> Unit) {
+        away = 0; backMatch = null
         if (!active && auto) { auto = false; request(); return }
         if (!active) return
         if (bg.chapter >= 0) {

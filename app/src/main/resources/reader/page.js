@@ -33,7 +33,7 @@
     f.querySelectorAll('.og-tr').forEach(function (x) { x.remove(); });
     return f.textContent;
   }
-  var bridge = window.Oasis || { page: noop, progress: noop, tap: noop, addHighlight: noop, tapHighlight: noop, openImage: noop, edge: noop, link: noop, turn: noop, lookup: noop };
+  var bridge = window.Oasis || { page: noop, progress: noop, tap: noop, addHighlight: noop, tapHighlight: noop, openImage: noop, edge: noop, link: noop, turn: noop, lookup: noop, away: noop };
   var dark = html.classList.contains('dark');
 
   html.style.setProperty('--fs', CFG.fontPx + 'px');
@@ -955,7 +955,7 @@
     if (!rs.length) return null;
     return last ? rs[rs.length - 1] : rs[0];
   }
-  function ttsShow(i) {
+  function ttsShow(i, force) {
     var r = ttsRect(i, false);
     if (!r) return;
     if (paged) {
@@ -978,7 +978,8 @@
          as it starts, so that what is read is always followed by what comes next */
       var end = ttsRect(i, true), next = ttsRect(i + 1, false);
       var last = end.bottom > bottom || (next !== null && next.bottom > bottom);
-      if (r.top < top || (last && r.top > top + 48)) {
+      if (force || r.top < top || (last && r.top > top + 48)) {
+        autoScrollAt = Date.now();
         window.scrollTo({ top: Math.max(0, window.scrollY + r.top - top - 40), behavior: 'smooth' });
       }
     }
@@ -1035,15 +1036,54 @@
     return null;
   }
 
+  /* 142: the reader moves the view away from the sentence being read (turns a page, scrolls).
+     The voice goes on, the view is left alone for a second; then, if the sentence is off the
+     view, the app is told (bridge.away: 1 buttons · 2 buttons held while a selection or a note
+     is open · 0 none) and offers 여기부터 (read from this view) and ↩ 읽던 곳 (back to the sentence). */
+  var awayTimer = null, followHold = false, awayCode = 0, awayPoll = 0;
+  var touching = false, userInputAt = 0, autoScrollAt = 0;
+  function sentenceOnView(i) {
+    var rs = tts && tts[i] ? tts[i].range.getClientRects() : [];
+    if (!rs.length) return true;
+    if (paged) {
+      var a = Math.floor((rs[0].left + book.scrollLeft + 1) / W());
+      var b = Math.floor((rs[rs.length - 1].left + book.scrollLeft + 1) / W());
+      return page >= a && page <= b;
+    }
+    var top = Math.max(headHeight(), 30), bottom = window.innerHeight - padBottom;
+    for (var k = 0; k < rs.length; k++) if (rs[k].bottom > top && rs[k].top < bottom) return true;
+    return false;
+  }
+  function awayBusy() { return !!currentSelection() || popOpen(); }
+  function awayTell(c) {
+    if (c === awayCode) return;
+    awayCode = c; bridge.away(c);
+    if (c && !awayPoll) awayPoll = setInterval(function () { if (awayCode) awayTell(awayBusy() ? 2 : 1); }, 400);
+    if (!c && awayPoll) { clearInterval(awayPoll); awayPoll = 0; }
+  }
+  function awayReset() { clearTimeout(awayTimer); awayTimer = null; followHold = false; awayTell(0); }
+  function awayCheck() {
+    awayTimer = null;
+    if (!tts || ttsNow < 0 || sentenceOnView(ttsNow)) { awayReset(); return; }
+    awayTell(awayBusy() ? 2 : 1);
+  }
+  function userMoved() {
+    if (!tts || ttsNow < 0) return;
+    followHold = true; awayTell(0);
+    clearTimeout(awayTimer); awayTimer = setTimeout(awayCheck, 1000);
+  }
+
   var kept = null;   /* 116: { at, page }: the words the view was last changed at, until the page turns */
   window.Reader = {
     next: function () {
       if (atEnd()) { if (CFG.hasNext) bridge.edge(1, turnY); turnY = 0.5; return; }
-      if (paged) go(page + 1, true); else window.scrollBy({ top: window.innerHeight * 0.9, behavior: 'smooth' });
+      userInputAt = Date.now();
+      if (paged) { go(page + 1, true); userMoved(); } else window.scrollBy({ top: window.innerHeight * 0.9, behavior: 'smooth' });
     },
     prev: function () {
       if (atStart()) { if (CFG.hasPrev) bridge.edge(-1, turnY); turnY = 0.5; return; }
-      if (paged) go(page - 1, true); else window.scrollBy({ top: -window.innerHeight * 0.9, behavior: 'smooth' });
+      userInputAt = Date.now();
+      if (paged) { go(page - 1, true); userMoved(); } else window.scrollBy({ top: -window.innerHeight * 0.9, behavior: 'smooth' });
     },
     setAnimate: function (on) { animate = !!on; turn = on ? 'slide' : 'none'; },
     setTurn: function (t) { turn = t; },
@@ -1128,6 +1168,7 @@
     goAnchor: function (id) { anchorId = id; if (!goAnchor()) report(); },
     /* read aloud: this chapter's sentences and the first one on the page on screen */
     ttsList: function (matchText, frac) {
+      awayReset();
       tts = ttsBuild();
       ttsNow = -1; ttsAt = null;
       var start = tts.length;
@@ -1154,9 +1195,17 @@
       if (!tts || !tts[i]) return;
       ttsNow = i; ttsAt = tts[i].range;
       ttsPaint(i);
+      /* 142: the view was moved by the reader: it stays until the voice reaches it or 여기부터 / ↩ is chosen */
+      if (followHold) { if (awayTimer === null && sentenceOnView(i)) awayReset(); else return; }
       ttsShow(i);
     },
+    /* 142 ↩ 읽던 곳 (before 여기부터 was chosen): the view goes back to the sentence being read */
+    ttsReturn: function () {
+      awayReset();
+      if (tts && tts[ttsNow]) { focusId = null; anchorId = null; ttsShow(ttsNow, true); }
+    },
     ttsClear: function () {
+      awayReset();
       if (ttsLayer) ttsLayer.innerHTML = '';
       tts = null; ttsNow = -1;
     },
@@ -1358,6 +1407,7 @@
   document.addEventListener('contextmenu', function (e) { if (imageAt(e.target)) e.preventDefault(); });
   document.addEventListener('touchstart', function (e) {
     focusId = null; anchorId = null;
+    touching = true; userInputAt = Date.now();
     var t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now();
     pressOpened = false;
     clearTimeout(pressTimer);
@@ -1389,6 +1439,7 @@
   }, { passive: true });
   document.addEventListener('touchend', function (e) {
     var t = e.changedTouches[0];
+    touching = false; userInputAt = Date.now();
     clearTimeout(pressTimer);
     if (pressOpened) { pressOpened = false; return; }   /* the long press already opened the picture */
     if (popOpen()) {
@@ -1398,6 +1449,7 @@
     if (dragTurn !== null) {
       dragTurn = null;
       window.Oasis.dragEnd(t.clientX - sx, (t.clientX - sx) / Math.max(1, Date.now() - st));
+      userMoved();
       return;
     }
     var dx = t.clientX - sx, dy = t.clientY - sy;
@@ -1464,7 +1516,7 @@
     var d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     var unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? window.innerHeight : 1;
     e.preventDefault();
-    if (!paged) { window.scrollBy(0, e.deltaY * unit); return; }
+    if (!paged) { userInputAt = Date.now(); window.scrollBy(0, e.deltaY * unit); return; }
     var now = Date.now(), idle = now - wheelLast;
     wheelLast = now;
     if (idle < 250 || Math.abs(d) < 1) return;
@@ -1473,8 +1525,11 @@
   }, { passive: false });
 
   var scrollTimer = null;
+  document.addEventListener('touchcancel', function () { touching = false; userInputAt = Date.now(); }, { passive: true });
   window.addEventListener('scroll', function () {
     if (paged) return;
+    /* 142: a scroll by the reader (a finger, a wheel, a key), not the page following the voice */
+    if (tts && ttsNow >= 0 && Date.now() - autoScrollAt > 1200 && (touching || Date.now() - userInputAt < 3000)) userMoved();
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(report, 150);
   });
