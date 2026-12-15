@@ -42,7 +42,7 @@ internal object AloudAway {
     const val GAUGE_MS = 3000
 
     /** ↩ 읽던 곳 stays this long after 여기부터. */
-    const val BACK_MS = 10_000L
+    const val BACK_MS = 5_000L
 
     /** The sentence [i] of [items] as [ReaderAloud]'s fromHere finds it again: its text and its place in the chapter. */
     fun matchOf(items: List<String>, i: Int): Pair<String, Float>? =
@@ -55,7 +55,7 @@ internal object AloudAway {
 /**
  * 142: after the view was moved off the sentence being read — ◔ 여기부터 (a ring runs down 3 s, then the
  * reading goes on from the first sentence on the view; a tap does it at once) and ↩ 읽던 곳 (back to the
- * sentence). After 여기부터, ↩ stays 10 s, in case it was not meant.
+ * sentence). After 여기부터, ↩ stays 5 s, in case it was not meant.
  */
 @Composable
 internal fun AloudAwayButtons(al: ReaderAloud, fill: Color, hold: Boolean, modifier: Modifier = Modifier) {

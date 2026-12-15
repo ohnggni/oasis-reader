@@ -1167,7 +1167,7 @@
     setHead: function (v) { document.getElementById('rhead').style.display = v ? '' : 'none'; },
     goAnchor: function (id) { anchorId = id; if (!goAnchor()) report(); },
     /* read aloud: this chapter's sentences and the first one on the page on screen */
-    ttsList: function (matchText, frac) {
+    ttsList: function (matchText, frac, startsHere) {
       awayReset();
       tts = ttsBuild();
       ttsNow = -1; ttsAt = null;
@@ -1183,6 +1183,14 @@
         }
         if (best < 0) best = Math.min(tts.length - 1, Math.max(0, Math.round((frac || 0) * tts.length)));
         if (best >= 0) { ttsShow(best); return { start: best, items: tts.map(function (x) { return x.text; }) }; }
+      }
+      /* 142 여기부터: the first sentence that STARTS on this view (one begun on the page before is left out) */
+      if (startsHere) {
+        for (var j = 0; j < tts.length; j++) {
+          var f = ttsRect(j, false);
+          if (f && fromScreen(f) && (paged ? f.left < W() - 1 : f.top < window.innerHeight - padBottom)) { start = j; break; }
+        }
+        if (start < tts.length) return { start: start, items: tts.map(function (x) { return x.text; }) };
       }
       for (var i = 0; i < tts.length; i++) {
         var r = ttsRect(i, true);

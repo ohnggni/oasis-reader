@@ -89,9 +89,9 @@ internal class ReaderAloud(private val app: Context, private val bookId: String)
     }
 
     /** (Re)start at the first sentence on the page on screen, or at [match] (text, place in the chapter). */
-    private fun fromHere(match: Pair<String, Float>? = null) {
+    private fun fromHere(match: Pair<String, Float>? = null, startsHere: Boolean = false) {
         val wv = host.webView() ?: return
-        val args = if (match == null) "" else JSONObject.quote(match.first) + "," + match.second
+        val args = if (match != null) JSONObject.quote(match.first) + "," + match.second else if (startsHere) "null,0,true" else ""
         wv.evaluateJavascript("window.Reader && Reader.ttsList ? Reader.ttsList($args) : null") { r ->
             val o = runCatching { JSONObject(r) }.getOrNull()
             val arr = o?.optJSONArray("items")
@@ -181,7 +181,7 @@ internal class ReaderAloud(private val app: Context, private val bookId: String)
         if (!active || away == 0) return
         away = 0
         backMatch = AloudAway.matchOf(items, readAloud.sentence)
-        fromHere()
+        fromHere(startsHere = true)
     }
 
     /** 142 ↩ 읽던 곳: before 여기부터 the page goes back to the sentence; after it the reading goes back there. */
