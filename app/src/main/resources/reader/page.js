@@ -48,6 +48,52 @@
   if (!CFG.hasNext) cnext.textContent = '마지막 장입니다';
   cprev.addEventListener('click', function (e) { e.preventDefault(); if (CFG.hasPrev) bridge.edge(-1, 0.5); });
   cnext.addEventListener('click', function (e) { e.preventDefault(); if (CFG.hasNext) bridge.edge(1, 0.5); });
+  /* 143: scroll view, a short chapter (a quote page whose own style takes the words out of the flow):
+     the chapter buttons go under what is really the lowest of the text, not over it */
+  function fixChapnav() {
+    var nav = document.getElementById('chapnav');
+    if (!nav) return;
+    nav.style.marginTop = '';
+    if (paged || content.getBoundingClientRect().height > window.innerHeight * 0.8) return;
+    var navTop = nav.getBoundingClientRect().top + window.scrollY, low = 0;
+    var all = content.getElementsByTagName('*');
+    for (var i = 0; i < all.length && i < 3000; i++) {
+      var r = all[i].getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      var b = r.bottom + window.scrollY;
+      if (b > low) low = b;
+    }
+    if (low > navTop - 8) nav.style.marginTop = (parseFloat(getComputedStyle(nav).marginTop) + (low - navTop) + 8) + 'px';
+  }
+  window.addEventListener('load', function () { fixChapnav(); setTimeout(fixChapnav, 600); });
+
+  /* 143: scroll view, at the very top: pull down (past 110px, then let go) for the previous chapter —
+     the chapter buttons are at the chapter's end, so there was no other way back */
+  var pullEl = document.createElement('div');
+  pullEl.id = 'chappull'; pullEl.textContent = '◀ 이전 장';
+  document.body.appendChild(pullEl);
+  var pullY0 = null, pullD = 0, PULL_GO = 110;
+  function pullHide() { pullY0 = null; pullD = 0; pullEl.style.opacity = '0'; }
+  document.addEventListener('touchstart', function (e) {
+    pullD = 0;
+    pullY0 = (!paged && CFG.hasPrev && e.touches.length === 1 && window.scrollY <= 2) ? e.touches[0].clientY : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (pullY0 === null) return;
+    var d = e.touches[0].clientY - pullY0;
+    if (window.scrollY > 2 || d < -10 || currentSelection() || popOpen()) { pullHide(); return; }
+    if (d <= 12) return;
+    pullD = d;
+    pullEl.textContent = d >= PULL_GO ? '놓으면 이전 장' : '◀ 이전 장';
+    pullEl.style.opacity = String(Math.min(1, d / PULL_GO));
+    pullEl.style.transform = 'translate(-50%, ' + Math.round(Math.min(d, PULL_GO) * 0.4) + 'px)';
+  }, { passive: true });
+  document.addEventListener('touchend', function () {
+    var go = pullD >= PULL_GO && !paged && CFG.hasPrev;
+    pullHide();
+    if (go) bridge.edge(-1, 0.5);
+  }, { passive: true });
+  document.addEventListener('touchcancel', pullHide, { passive: true });
 
   /* images: never lazy (columns off-screen would never load) */
   var imgs = document.images;
@@ -127,6 +173,7 @@
     } else {
       book.style.cssText = '';
       html.style.setProperty('--img-max', 'none');
+      fixChapnav();
       if (!focusMark() && !goAnchor()) {
         var max = document.documentElement.scrollHeight - window.innerHeight;
         window.scrollTo(0, Math.round(f * Math.max(0, max)));

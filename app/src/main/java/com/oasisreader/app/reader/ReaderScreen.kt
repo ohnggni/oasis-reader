@@ -625,7 +625,8 @@ private fun ReaderBody(
                             val exists = p != null && (curIndex + dir) in p.spine.indices
                             // 110: when it will ask first, no page turn is started (it would wait under the question)
                             val asks = exists && !al.active && trans.askBefore(curIndex, curIndex + dir)
-                            if (exists && !asks && (pt.turnStyle == com.oasisreader.app.ui.TurnStyle.CURL || pt.turnStyle == com.oasisreader.app.ui.TurnStyle.COVER)) {
+                            // 143: the scroll view has no page to turn: its chapter buttons open the chapter at once
+                            if (exists && !asks && shownMode == ReaderMode.PAGE && (pt.turnStyle == com.oasisreader.app.ui.TurnStyle.CURL || pt.turnStyle == com.oasisreader.app.ui.TurnStyle.COVER)) {
                                 // next chapter: the old page waits on top while it loads, then turns away
                                 captureTurn(dir > 0, tapY) { pt.turnHold = true; go() }
                             } else go()

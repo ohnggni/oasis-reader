@@ -81,6 +81,13 @@ html:not(.paged) #book {
   background: transparent; color: var(--muted); font: inherit;
 }
 html.paged #chapnav { display: none; }
+/* 143: scroll view, pulled down at the very top: the way to the previous chapter */
+#chappull {
+  position: fixed; z-index: 7; top: 38px; left: 50%; transform: translate(-50%, 0);
+  padding: 8px 18px; border-radius: 18px; border: 1px solid var(--rule); background: var(--bg); color: var(--muted);
+  font: 13px/1.4 sans-serif; white-space: nowrap; opacity: 0; pointer-events: none;
+}
+html.paged #chappull { display: none; }
 
 /* book mode */
 html.paged, html.paged body { height: 100%; overflow: hidden; }
