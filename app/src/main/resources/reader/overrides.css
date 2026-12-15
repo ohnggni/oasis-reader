@@ -75,18 +75,23 @@ html:not(.paged) #book {
   max-width: 720px; margin: 0 auto; box-sizing: border-box;
   padding: var(--pad-top) var(--pad-r, 22px) calc(var(--pad-bottom) + 40px) var(--pad-l, 22px);
 }
-#chapnav { display: flex; justify-content: space-between; gap: 12px; margin: 2.5em 0 1em; font: 0.85em/1.4 sans-serif; }
+#chapnav { display: flex; justify-content: space-between; gap: 10px; margin: 3em 0 1.2em; font: 500 14px/1.4 sans-serif; letter-spacing: 0.02em; }
 #chapnav button {
-  flex: 1; padding: 12px; border-radius: 10px; border: 1px solid var(--rule);
-  background: transparent; color: var(--muted); font: inherit;
+  flex: 1; padding: 14px 12px; border-radius: 999px; border: 1px solid var(--rule);
+  background: transparent; color: var(--fg); font: inherit;
 }
+#chapnav button:active { opacity: 0.6; }
+#chapnav #cnext { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+#chapnav #cnext.last { background: transparent; color: var(--muted); border-color: var(--rule); }
 html.paged #chapnav { display: none; }
 /* 143: scroll view, pulled down at the very top: the way to the previous chapter */
 #chappull {
-  position: fixed; z-index: 7; top: 38px; left: 50%; transform: translate(-50%, 0);
-  padding: 8px 18px; border-radius: 18px; border: 1px solid var(--rule); background: var(--bg); color: var(--muted);
-  font: 13px/1.4 sans-serif; white-space: nowrap; opacity: 0; pointer-events: none;
+  position: fixed; z-index: 7; left: 50%; transform: translate(-50%, 0);
+  padding: 9px 20px; border-radius: 999px; border: 1px solid var(--rule); background: var(--bg); color: var(--fg);
+  font: 500 13px/1.4 sans-serif; letter-spacing: 0.02em; white-space: nowrap; opacity: 0; pointer-events: none;
 }
+#chappull.up { top: 38px; bottom: auto; }
+#chappull.down { bottom: 64px; top: auto; }
 html.paged #chappull { display: none; }
 
 /* book mode */

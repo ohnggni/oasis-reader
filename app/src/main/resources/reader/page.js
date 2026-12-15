@@ -45,7 +45,7 @@
   if (CFG.headShow === false) document.getElementById('rhead').style.display = 'none';
   var cprev = document.getElementById('cprev'), cnext = document.getElementById('cnext');
   if (!CFG.hasPrev) cprev.style.visibility = 'hidden';
-  if (!CFG.hasNext) cnext.textContent = '마지막 장입니다';
+  if (!CFG.hasNext) { cnext.textContent = '마지막 장'; cnext.classList.add('last'); }
   cprev.addEventListener('click', function (e) { e.preventDefault(); if (CFG.hasPrev) bridge.edge(-1, 0.5); });
   cnext.addEventListener('click', function (e) { e.preventDefault(); if (CFG.hasNext) bridge.edge(1, 0.5); });
   /* 143: scroll view, a short chapter (a quote page whose own style takes the words out of the flow):
@@ -67,31 +67,38 @@
   }
   window.addEventListener('load', function () { fixChapnav(); setTimeout(fixChapnav, 600); });
 
-  /* 143: scroll view, at the very top: pull down (past 110px, then let go) for the previous chapter —
-     the chapter buttons are at the chapter's end, so there was no other way back */
+  /* 143: scroll view, at the very top (pull down) or very bottom (pull up): past 110px, then let go, goes to the
+     previous / next chapter — the chapter buttons sit at the chapter's end, so there was no other way back */
   var pullEl = document.createElement('div');
-  pullEl.id = 'chappull'; pullEl.textContent = '◀ 이전 장';
+  pullEl.id = 'chappull';
   document.body.appendChild(pullEl);
-  var pullY0 = null, pullD = 0, PULL_GO = 110;
-  function pullHide() { pullY0 = null; pullD = 0; pullEl.style.opacity = '0'; }
+  var pullY0 = null, pullD = 0, pullDir = 0, PULL_GO = 110;
+  function pullHide() { pullY0 = null; pullD = 0; pullDir = 0; pullEl.style.opacity = '0'; }
+  function atTop() { return window.scrollY <= 2; }
+  function atBottom() { return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2; }
   document.addEventListener('touchstart', function (e) {
-    pullD = 0;
-    pullY0 = (!paged && CFG.hasPrev && e.touches.length === 1 && window.scrollY <= 2) ? e.touches[0].clientY : null;
+    pullD = 0; pullDir = 0;
+    pullY0 = (!paged && e.touches.length === 1 && (atTop() || atBottom())) ? e.touches[0].clientY : null;
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
     if (pullY0 === null) return;
     var d = e.touches[0].clientY - pullY0;
-    if (window.scrollY > 2 || d < -10 || currentSelection() || popOpen()) { pullHide(); return; }
-    if (d <= 12) return;
-    pullD = d;
-    pullEl.textContent = d >= PULL_GO ? '놓으면 이전 장' : '◀ 이전 장';
-    pullEl.style.opacity = String(Math.min(1, d / PULL_GO));
-    pullEl.style.transform = 'translate(-50%, ' + Math.round(Math.min(d, PULL_GO) * 0.4) + 'px)';
+    if (currentSelection() || popOpen()) { pullHide(); return; }
+    var dir = d > 12 ? -1 : (d < -12 ? 1 : 0);   /* -1: previous (pull down), 1: next (pull up) */
+    if (dir === 0) return;
+    if (dir < 0 ? !(atTop() && CFG.hasPrev) : !(atBottom() && CFG.hasNext)) { pullHide(); return; }
+    var a = Math.abs(d);
+    pullDir = dir; pullD = a;
+    pullEl.className = dir < 0 ? 'up' : 'down';
+    pullEl.textContent = a >= PULL_GO ? (dir < 0 ? '놓으면 이전 장' : '놓으면 다음 장') : (dir < 0 ? '‹ 이전 장' : '다음 장 ›');
+    pullEl.style.opacity = String(Math.min(1, a / PULL_GO));
+    var sh = Math.round(Math.min(a, PULL_GO) * 0.4);
+    pullEl.style.transform = 'translate(-50%, ' + (dir < 0 ? sh : -sh) + 'px)';
   }, { passive: true });
   document.addEventListener('touchend', function () {
-    var go = pullD >= PULL_GO && !paged && CFG.hasPrev;
+    var dir = pullDir, go = pullD >= PULL_GO && !paged && (dir < 0 ? CFG.hasPrev : CFG.hasNext);
     pullHide();
-    if (go) bridge.edge(-1, 0.5);
+    if (go) bridge.edge(dir, 0.5);
   }, { passive: true });
   document.addEventListener('touchcancel', pullHide, { passive: true });
 

@@ -160,7 +160,7 @@ ${OVERRIDES_CSS}</style>
 <body>
 <div id="book">
   <div id="content" class="${esc(doc.bodyClass)}"$lang>${doc.bodyHtml}</div>
-  <div id="chapnav"><button id="cprev">◀ 이전 장</button><button id="cnext">다음 장 ▶</button></div>
+  <div id="chapnav"><button id="cprev">‹ 이전 장</button><button id="cnext">다음 장 ›</button></div>
 </div>
 <div id="hlbar"></div>
 <div id="hlstart"></div>
