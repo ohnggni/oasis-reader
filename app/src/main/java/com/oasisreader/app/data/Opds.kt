@@ -107,7 +107,9 @@ class OpdsClient(private val server: Server) {
 
     private suspend fun kavitaSearch(q: KavitaSearch.Query): OpdsFeed {
         val api = KavitaApi(server)
-        val page = api.series(q.library?.toString(), q.text, "name_asc", q.page, null)
+        val page = api.series(q.library?.toString(), q.text, "name_asc", q.page, null, q.field)
+        // an empty answer that says why (no such writer, a refused lookup) is shown as the screen's message
+        if (page.items.isEmpty() && page.note != null) throw IOException(page.note)
         val names = if (q.library == null) api.libraries().associate { it.id to it.name } else emptyMap()
         return KavitaSearch.feed(q, page, names, server.catalogUrl, KavitaApi.PAGE)
     }

@@ -63,6 +63,15 @@ object KavitaMapping {
     private const val FIELD_WRITERS = 17
     private const val FIELD_GENRES = 18
 
+    private const val PERSON_NAME = 2
+    private const val PERSON_SORT_NAME = 1
+
+    /** Persons whose name contains [name] (POST /api/Person/all, which every account may ask). */
+    fun personNameFilter(name: String) = KavitaPersonFilter(
+        statements = listOf(KavitaStatement(MATCHES, PERSON_NAME, name.trim())),
+        sortOptions = KavitaSort(PERSON_SORT_NAME, true),
+    )
+
     /** Where a search looks (134): the keys the screen keeps. */
     const val BY_TITLE = "title"
     const val BY_SUMMARY = "summary"

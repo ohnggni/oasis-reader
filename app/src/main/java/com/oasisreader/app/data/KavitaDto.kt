@@ -110,6 +110,15 @@ data class KavitaFilter(
     val limitTo: Int = 0,
 )
 
+/** The body of POST /api/Person/all (0.9.2: open to every account, unlike GET /api/Person/search). */
+@Serializable
+data class KavitaPersonFilter(
+    val statements: List<KavitaStatement>,
+    val combination: Int = 1,       // and
+    val sortOptions: KavitaSort,
+    val limitTo: Int = 0,
+)
+
 // ── smart filters and collections (131) ─────────────────────────
 
 /** One of GET /api/Filter: [filter] is the encoded form; [entityType] 0 = Series (missing in older versions). */

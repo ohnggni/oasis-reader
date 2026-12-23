@@ -229,4 +229,11 @@ class KavitaPicksTest {
         assertEquals("name", KavitaMapping.sortFor(MetaPick.Kind.ONDECK, true, "name"))
         assertEquals("name", KavitaMapping.sortFor(null, true, "name"))
     }
+
+    @Test fun personNameFilterAsksForNamesThatContainTheText() {
+        val f = com.oasisreader.app.data.KavitaMapping.personNameFilter("  김영하 ")
+        assertEquals(listOf(com.oasisreader.app.data.KavitaStatement(7, 2, "김영하")), f.statements)
+        assertEquals(1, f.combination)
+        assertEquals(com.oasisreader.app.data.KavitaSort(1, true), f.sortOptions)
+    }
 }

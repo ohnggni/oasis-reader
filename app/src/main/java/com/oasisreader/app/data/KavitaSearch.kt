@@ -14,13 +14,14 @@ object KavitaSearch {
     private const val SCHEME = "kavita-search:"
 
     /** What a search address asks: [library] null = every library; [page] counts from 1. */
-    data class Query(val library: Int?, val text: String, val page: Int = 1)
+    data class Query(val library: Int?, val text: String, val page: Int = 1, val field: String? = null)
 
     fun url(q: Query): String =
         SCHEME + "?" + listOfNotNull(
             q.library?.let { "lib=$it" },
             "q=" + URLEncoder.encode(q.text, "UTF-8").replace("+", "%20"),
             "page=${q.page}",
+            q.field?.takeIf { it != KavitaMapping.BY_TITLE }?.let { "by=" + URLEncoder.encode(it, "UTF-8") },
         ).joinToString("&")
 
     /** The query of a search address; null for any other address. */
@@ -29,7 +30,10 @@ object KavitaSearch {
         val pairs = url.substringAfter('?', "").split('&').filter { it.isNotEmpty() }
             .associate { it.substringBefore('=') to it.substringAfter('=', "") }
         val text = pairs["q"]?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }?.takeIf { it.isNotBlank() } ?: return null
-        return Query(pairs["lib"]?.toIntOrNull(), text, pairs["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1)
+        return Query(
+            pairs["lib"]?.toIntOrNull(), text, pairs["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+            pairs["by"]?.takeIf { it.isNotBlank() },
+        )
     }
 
     private val LIBRARY = Regex("""(?i)/libraries/(\d+)(?=[/?#]|$)""")

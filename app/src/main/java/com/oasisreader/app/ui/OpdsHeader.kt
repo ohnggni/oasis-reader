@@ -18,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import com.oasisreader.app.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,23 +91,38 @@ internal fun OpdsHeader(
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         // 128 (Kavita): inside a library the search stays in it (the innermost one on the path)
         val libStep = if (kavita) com.oasisreader.app.data.KavitaSearch.libraryStep(stack.toList()) else null
+        // 144 (Kavita): where the search looks, the same choice as 📚 시리즈별 keeps (title, summary, genre, tag, writer)
+        val searchPrefs = remember { app.getSharedPreferences("meta_catalog", Context.MODE_PRIVATE) }
+        var searchField by remember { mutableStateOf(searchPrefs.getString("search_field", "title") ?: "title") }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+        if (kavita) com.oasisreader.app.meta.MetaSearchFieldChip(searchField) {
+            searchField = it; searchPrefs.edit().putString("search_field", it).apply()
+        }
         com.oasisreader.app.ui.CompactSearchField(
             value = query,
             onValueChange = { query = it },
-            placeholder = if (libStep != null) "${labels.getOrNull(libStep) ?: ""}에서 검색" else "제목·저자 검색",
+            placeholder = when {
+                kavita && searchField != "title" -> com.oasisreader.app.meta.searchPlaceholder(searchField)
+                libStep != null -> "${labels.getOrNull(libStep) ?: ""}에서 검색"
+                else -> "제목·저자 검색"
+            },
             onSearch = {
                 keyboard?.hide(); focus.clearFocus()
                 val q = query.trim()
                 if (q.isNotEmpty() && kavita) {
                     val lib = libStep?.let { com.oasisreader.app.data.KavitaSearch.libraryOf(stack[it]) }
-                    path.open(com.oasisreader.app.data.KavitaSearch.url(com.oasisreader.app.data.KavitaSearch.Query(lib, q)), "검색: $q")
+                    path.open(com.oasisreader.app.data.KavitaSearch.url(com.oasisreader.app.data.KavitaSearch.Query(lib, q, field = searchField)), "검색: $q")
                 } else if (q.isNotEmpty()) scope.launch {
                     val u = runCatching { client.searchUrl(sf, q) }.getOrNull()
                     if (u != null) path.open(u, "검색: $q")
                     else android.widget.Toast.makeText(context, "검색 주소를 찾지 못했습니다", android.widget.Toast.LENGTH_SHORT).show()
                 }
             },
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            modifier = Modifier.weight(1f),
         )
+        }
     }
 }

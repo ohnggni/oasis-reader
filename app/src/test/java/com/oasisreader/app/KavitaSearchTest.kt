@@ -75,4 +75,14 @@ class KavitaSearchTest {
     }
 
     private fun assertTrue(b: Boolean) = org.junit.Assert.assertTrue(b)
+
+    @Test fun searchFieldTravelsInTheAddress() {
+        val q = KavitaSearch.Query(3, "김영하", field = "writer")
+        assertEquals(q, KavitaSearch.parse(KavitaSearch.url(q)))
+        // the title is the plain search: no extra part, and an address without one reads as the title
+        val title = KavitaSearch.Query(null, "a", field = "title")
+        assert(!KavitaSearch.url(title).contains("by="))
+        assertNull(KavitaSearch.parse(KavitaSearch.url(title))?.field)
+        assertEquals("genre", KavitaSearch.parse(KavitaSearch.url(KavitaSearch.Query(null, "x", 2, "genre")))?.field)
+    }
 }

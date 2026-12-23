@@ -161,11 +161,26 @@ class KavitaApi(override val server: Server) : MetaSource {
     private suspend fun idsFor(field: String?, q: String): List<Int>? = try {
         when (field) {
             KavitaMapping.BY_GENRE, KavitaMapping.BY_TAG -> KavitaMapping.matchIds(names(field), q)
-            KavitaMapping.BY_WRITER ->
-                get(ListSerializer(KavitaPerson.serializer()), "/api/Person/search", mapOf("queryString" to q.trim())).map { it.id }.distinct()
             else -> emptyList()
         }
     } catch (e: HttpException) { null }
+
+    /**
+     * The numbers of the persons [q] names. 0.9.2 made GET /api/Person/search admin-only (403 for the rest),
+     * so a refusal asks POST /api/Person/all, which every account may. Throws when both are refused.
+     */
+    private suspend fun writerIds(q: String): List<Int> = try {
+        get(ListSerializer(KavitaPerson.serializer()), "/api/Person/search", mapOf("queryString" to q.trim())).map { it.id }.distinct()
+    } catch (e: HttpException) {
+        val body = Http.json.encodeToString(KavitaPersonFilter.serializer(), KavitaMapping.personNameFilter(q))
+        withContext(Dispatchers.IO) {
+            call(
+                Request.Builder().url(address("/api/Person/all", mapOf("PageNumber" to 1, "PageSize" to 50)))
+                    .header("Accept", "application/json")
+                    .post(body.toRequestBody("application/json; charset=utf-8".toMediaType())).build(),
+            ) { decode(ListSerializer(KavitaPerson.serializer()), it.body!!.string()).map { p -> p.id }.distinct() }
+        }
+    }
 
     override suspend fun series(libraryId: String?, q: String?, sort: String, page: Int, format: String?, field: String?): MetaPage<MetaSeries> {
         val pick = MetaPick.parse(libraryId)
@@ -173,7 +188,12 @@ class KavitaApi(override val server: Server) : MetaSource {
         val text = q?.trim()?.ifEmpty { null }
         var by = field
         val search = if (text == null) null else {
-            val ids = idsFor(by, text)
+            // a refused name lookup says so: falling back to the title would show books that only have the word in the title
+            val ids = if (by == KavitaMapping.BY_WRITER) {
+                try { writerIds(text) } catch (e: HttpException) {
+                    return MetaPage(page = page, limit = PAGE, total = 0, note = "작가 검색을 할 수 없습니다 (서버 응답 ${e.status})")
+                }
+            } else idsFor(by, text)
             if (ids == null) by = null
             KavitaMapping.searchStatement(by, text, ids.orEmpty())
                 ?: return MetaPage(page = page, limit = PAGE, total = 0, note = KavitaMapping.noMatch(by))
